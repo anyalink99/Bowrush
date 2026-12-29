@@ -65,7 +65,7 @@ const upgrades = [
     "#ff4a79",
     "M24 53 6 33C-5 15 13 4 24 19 35 4 53 15 42 33Z",
     (a) => {
-      a.max += 40;
+      a.max += Math.round(40 * healthFactor(a));
       a.hp = a.max;
     },
   ],
@@ -98,11 +98,11 @@ const upgrades = [
   ],
   [
     "Орбита",
-    "Каждый выстрел делает два круга",
-    1,
+    "+1 оборот каждой стрелы",
+    5,
     "#9049fe",
     "M15 12A22 22 0 1 1 5 41M9 10L20 11L16 22M17 33L24 25L31 33L24 40Z",
-    (a) => (a.orbit = true),
+    (a) => a.orbit++,
   ],
   ["Молния", "Разряд на соседнюю цель", 5, "#347fff", "M28 7L7 35H23L18 55L43 25H27Z", (a) => a.chain++],
   [
@@ -444,13 +444,111 @@ const rarityByIndex = [
   2, 3, 0, 1, 1, 0, 0, 1, 1, 2, 2, 2, 1, 3,
 ];
 for (const [i, u] of upgrades.entries()) u.tier = rarityByIndex[i];
-function rollUpgrade(pool) {
-  const weight = (u) => tiers[u.tier].weight;
+tiers.push({ name: "Мифическая", color: "#94424f", weight: 0.65 });
+const disruptive = new Set([
+  "Орбита",
+  "Бумеранг",
+  "Наведение",
+  "Вихрь",
+  "Гравитация",
+  "Чёрная дыра",
+  "Гигантизм",
+  "Спираль",
+  "Двойная орбита",
+  "Стеклянная пушка",
+  "Пулемёт",
+  "Колосс",
+  "Сингулярность",
+]);
+const rankOf = (a, name) => a.skills[name] || 0;
+const mastery = (a, key) => (a[key] ? 1 + 0.25 * Math.log2(a[key]) : 0);
+const healthFactor = (a) => (a.glass ? 0.4 : 1) * (a.colossus ? 3 : 1) * (1 + 0.22 * (a.giant || 0));
+function resizeHealth(a, factor) {
+  const hp = a.hp / a.max;
+  a.max = Math.round(a.max * factor);
+  a.hp = a.max * hp;
+}
+function addCard(name, desc, tier, key, icon, cap = 1, needs = null) {
+  const evolution = Array.isArray(needs);
+  const card = [
+    name,
+    desc,
+    evolution ? Infinity : cap,
+    tiers[tier].color,
+    upgrades[icon][4],
+    (a) => {
+      const old = healthFactor(a);
+      a[key] = (a[key] || 0) + 1;
+      if (old !== healthFactor(a)) resizeHealth(a, healthFactor(a) / old);
+    },
+    evolution
+      ? (a) => needs.every((n) => rankOf(a, n) >= (n === "Орбита" && needs.length === 1 ? 5 : 1))
+      : needs,
+  ];
+  Object.assign(card, { tier, evolution, needs: evolution ? needs : [] });
+  upgrades.push(card);
+}
+addCard("Чёрная дыра", "Каждый 5-й залп стягивает врагов", 2, "hole", 23);
+addCard("Гигантизм", "+22% HP и размера стрел, −8% скорости", 1, "giant", 21, 3);
+addCard("Разгон", "Серия попаданий ускоряет стрельбу до +45%", 1, "ramp", 3);
+addCard("Метка смерти", "Повторный удар за 2 с даёт +8% урона, до +48%", 1, "mark", 33);
+addCard("Теневой след", "После рывка копия стреляет 3 с", 2, "shadow", 18);
+addCard("Казнь", "Убийство выпускает веер в следующую цель", 2, "execution", 0);
+addCard("Таран", "Рывок отбрасывает врагов и бьёт на ×1,8", 1, "ram", 9);
+addCard("Колчан", "За секунду без стрельбы запасай стрелу, до 3", 1, "quiver", 28);
+addCard("Паразит", "Попадание наносит ещё 3 удара по 18%", 2, "parasite", 7);
+addCard("Каскад", "При пробитии две стрелы по 45% урона", 2, "cascade", 15, 1, (a) => a.pierce > 0);
+addCard("Второе дыхание", "Два убийства за 2 с лечат на 25% HP", 1, "doubleHeal", 6);
+addCard("Передышка", "После 4 с без урона лечись на 2% HP в секунду", 1, "restHeal", 8, 3);
+addCard("Перевязка", "Рывок при HP ниже 40% лечит на 15% раз в 8 с", 2, "dashHeal", 35);
+addCard("Жатва", "Каждое убийство лечит на 6% HP", 2, "harvest", 19, 2);
+addCard("Спираль", "Радиус растёт с каждым кругом", 3, "spiral", 10, 1, ["Орбита"]);
+addCard("Затмение", "После орбиты стрела летит в цель", 3, "eclipse", 13, 1, ["Орбита"]);
+addCard("Двойная орбита", "Каждый второй залп вращается обратно", 3, "counter", 22, 1, ["Орбита"]);
+addCard("Центробежная сила", "+25% урона за пройденный круг", 3, "centrifuge", 10, 1, ["Орбита"]);
+addCard("Перехват", "Орбита сбивает стрелы раз в 0,6 с", 3, "intercept", 20, 1, ["Орбита"]);
+addCard("Тесла", "Молния между стрелами орбиты", 3, "tesla", 11, 1, ["Орбита", "Молния"]);
+addCard("Солнечное кольцо", "Орбита оставляет огненный след", 3, "solar", 1, 1, [
+  "Орбита",
+  "Огненная стрела",
+]);
+addCard("Циркулярка", "На обратном пути урон удваивается", 3, "saw", 22, 1, ["Бумеранг", "Пробитие"]);
+addCard("Хрусталь", "Из замедленных врагов летят осколки", 3, "crystal", 5, 1, ["Ледяной удар", "Шрапнель"]);
+addCard("Чумная воронка", "Вихрь отравляет притянутых врагов", 3, "plague", 7, 1, ["Ядовитый лук", "Вихрь"]);
+addCard("Бильярд", "Отскок направляет стрелу в цель", 3, "bank", 2, 1, ["Рикошет", "Наведение"]);
+addCard("Кровавый щит", "Лишнее лечение даёт щит до 25% HP", 3, "bloodShield", 8, 1, ["Вампиризм", "Барьер"]);
+addCard("Зеркало", "Фантом повторяет твои залпы", 3, "mirror", 18, 1, ["Фантом", "Дуплет"]);
+addCard("Сатурн", "Стрелы новы остаются на орбите", 3, "saturn", 16, 1, ["Нова", "Орбита"]);
+const myth = (a) => a.level >= 20;
+addCard("Стеклянная пушка", "Урон ×2,5, максимум HP −60%", 4, "glass", 17, 1, myth);
+addCard("Пулемёт", "Скорострельность ×3, урон вдвое ниже", 4, "machine", 3, 1, myth);
+addCard("Колосс", "Здоровье ×3, скорость −30%", 4, "colossus", 6, 1, myth);
+addCard("Сингулярность", "Стрелы поглощают снаряды, темп −30%", 4, "singularity", 23, 1, myth);
+// Reserve repeatable legendary options for builds without enough unlocked evolutions.
+addCard("Точный удар", "+18% урона первого попадания за секунду", 3, "firstStrike", 17, Infinity);
+addCard("Стойкость", "Раз в 6 с поглоти 40% урона удара", 3, "resilience", 20, Infinity);
+addCard("Источник", "Раз в 8 с восстанови 10% здоровья", 3, "spring", 6, Infinity);
+addCard("Боевая аптечка", "Сердца дополнительно лечат на 12% HP", 3, "medkit", 6, Infinity);
+addCard("Уклонение", "Рывок уничтожает стрелы рядом", 3, "purge", 9, Infinity);
+addCard("Ответный огонь", "Получив удар, выпусти 6 стрел раз в 4 с", 3, "retaliate", 16, Infinity);
+const partners = new Map();
+for (const u of upgrades)
+  if (u.needs?.length === 2)
+    for (const name of u.needs)
+      partners.set(name, [...(partners.get(name) || []), u.needs.find((n) => n !== name)]);
+function rollUpgrade(pool, a) {
+  const weight = (u) => {
+    const n = rankOf(a, u[0]);
+    if (u.evolution) return n ? 3 / Math.sqrt(n) : 14;
+    if (u.tier === 4) return 4;
+    const link = partners.get(u[0])?.some((name) => rankOf(a, name));
+    return tiers[u.tier].weight * (link ? 2 : 1) * (n && n < 5 ? 2 : 1);
+  };
   let roll = Math.random() * pool.reduce((n, u) => n + weight(u), 0);
   return pool.find((u) => (roll -= weight(u)) <= 0) || pool.at(-1);
 }
 function bodyScale(a) {
-  return (a.id ? 1.46 : 1.24) + Math.min(0.62, Math.max(0, a.level - 1) * 0.056);
+  return (a.giant || 0) * 0.13 + (a.id ? 1.46 : 1.24) + Math.min(0.62, Math.max(0, a.level - 1) * 0.056);
 }
 const names = [
   "Raven",
@@ -545,6 +643,7 @@ class Match {
     this.fx = [];
     this.network = false;
     this.hazards = [];
+    this.zones = [];
     this.threat = 1;
     this.nextWave = 0;
     this.hero = this.spawn(0, name);
@@ -595,7 +694,7 @@ class Match {
     const a = {
       id,
       slot: this.list.length,
-      trophies: 0,
+
       choices: [],
       pending: 0,
       version: 0,
@@ -636,7 +735,11 @@ class Match {
       vortex: 0,
       heat: 9,
       satellitePower: 1,
-      orbit: false,
+      orbit: 0,
+      bans: [],
+      reroll: 1,
+      exile: 0,
+      blood: 0,
       chain: 0,
       blast: 0,
       seek: 0,
@@ -681,17 +784,25 @@ class Match {
   }
   replaceSlot(slot, human, name) {
     const old = this.list[slot];
-    const a = this.spawn(human ? 0 : (slot || 1), name || names[slot - 1] || "Raven");
+    const a = this.spawn(human ? 0 : slot || 1, name || names[slot - 1] || "Raven");
     this.list.pop();
     const p = this.place(205);
     Object.assign(a, p, { slot, color: colors[slot], immune: 2.3 });
     this.list[slot] = a;
     this.shots = this.shots.filter((s) => s.owner !== old);
+    this.zones = this.zones.filter((z) => z.source !== old);
     for (const b of this.list) {
+      if (b.infest?.source === old) b.infest = null;
+      if (b.burner === old) {
+        b.burner = null;
+        b.burn = 0;
+      }
+      if (b.poisoner === old) {
+        b.poisoner = null;
+        b.venom = 0;
+      }
       if (b.enemy === old) b.enemy = null;
       if (b.attacker === old) b.attacker = null;
-      if (b.burner === old) b.burn = 0;
-      if (b.poisoner === old) b.venom = 0;
     }
     return a;
   }
@@ -763,66 +874,88 @@ class Match {
     this.fx.push({ x: p.x, y: p.y - 42, dx: 0, dy: -54, life: 0.8, text, color });
   }
   heal(a, n) {
+    if (a.hp <= 0) return;
+    if (a.bloodShield && a.hp + n > a.max)
+      a.blood = Math.min(a.max * 0.25 * mastery(a, "bloodShield"), (a.blood || 0) + a.hp + n - a.max);
     a.hp = Math.min(a.max, a.hp + n);
   }
   earn(a, n) {
-    if (a.hp <= 0) return;
-    if (a.dragon || a === neutral) return;
+    if (a.hp <= 0 || a.dragon || a === neutral) return;
     a.xp += n;
-    if (a.id && a.xp >= a.next) {
-      a.xp -= a.next;
-      a.level++;
-      a.next += 3;
-      a.damage += 1.4;
-      a.max += 14;
-      a.hp += 14;
-      this.heal(a, 14);
-      if (a.level === 3) {
-        if (a.stance === 0) a.rear = true;
-        if (a.stance === 1) a.bounce = 1;
-        if (a.stance === 2) a.pierce = 1;
-      }
-      if (a.level === 5) {
-        if (a.stance === 2) a.pulseShot = true;
-        else a.count = 2;
-      }
-    }
   }
   offer(a = this.hero) {
     if (this.over) return;
     while (a.xp >= a.next) {
       a.xp -= a.next;
       a.level++;
-      a.hp = Math.min(a.max, a.hp + 10);
       a.next = Math.round(16 + 6 * Math.sqrt(a.level - 1) + Math.min(16, a.level - 1));
       a.pending++;
-      a.max += 8;
-      if (a.hp > 0) this.heal(a, 24);
+      a.max += Math.round(8 * healthFactor(a));
+      this.heal(a, 34);
       this.cue(a, "level");
     }
     if (!a.pending || a.choices.length) return;
-    a.version++;
-    const trophy = a.trophies > 0;
-    if (trophy) a.trophies--;
-    const available = upgrades.filter((u) => (a.skills[u[0]] || 0) < u[2] && (!u[6] || u[6](a)));
-    // Introduce the trajectory on the first draft. Every fifth level guarantees a rare or better.
-    while (a.choices.length < 3) {
-      const premium = available.filter((u) => u.tier >= (trophy ? 2 : 1));
-      const pool = !a.choices.length && (trophy || a.level % 5 === 0) && premium.length ? premium : available;
-      const card = !a.choices.length && a.level === 2 && !a.orbit ? upgrades[10] : rollUpgrade(pool);
-      a.choices.push(card);
+    const level = a.level - a.pending + 1;
+    if (level % 5 === 0) a.reroll = 1;
+    if (level % 10 === 0) a.exile = 1;
+    this.draft(a);
+  }
+  draft(a, skip = []) {
+    const level = a.level - a.pending + 1;
+    const available = upgrades.filter(
+      (u) =>
+        rankOf(a, u[0]) < u[2] &&
+        (!u[6] || u[6](a)) &&
+        !a.bans.includes(u[0]) &&
+        (u.tier !== 4 || level >= 20),
+    );
+    const cards = [];
+    while (cards.length < 3) {
+      const min = level % 10 === 0 ? 3 : !cards.length && level % 5 === 0 ? 2 : 0;
+      let pool = available.filter((u) => u.tier >= min);
+      if (!pool.length) pool = available;
+      if (
+        !cards.length &&
+        level % 10 === 0 &&
+        pool.some((u) => u.evolution && !rankOf(a, u[0]) && !skip.includes(u))
+      )
+        pool = pool.filter((u) => u.evolution && !rankOf(a, u[0]));
+      if (cards.length === 2 && cards.every((u) => u.tier === 4)) pool = pool.filter((u) => u.tier !== 4);
+      const fresh = pool.filter((u) => !skip.includes(u));
+      if (fresh.length) pool = fresh;
+      const card = rollUpgrade(pool, a);
+      cards.push(card);
       available.splice(available.indexOf(card), 1);
+    }
+    a.choices = cards;
+    a.version++;
+  }
+  revise(a, i) {
+    if (!a.choices.length || a.hp <= 0) return;
+    if (i === -1 && a.reroll) {
+      a.reroll = 0;
+      this.draft(a, a.choices);
+    } else if (a.exile && disruptive.has(a.choices[i]?.[0])) {
+      a.exile = 0;
+      a.bans.push(a.choices[i][0]);
+      const old = a.choices.slice();
+      this.draft(a, old);
+      const replacement =
+        a.choices.find((u) => !old.includes(u) && u.tier >= old[i].tier) ||
+        a.choices.find((u) => !old.includes(u));
+      old[i] = replacement;
+      a.choices = old;
     }
   }
   choose(i, a = this.hero) {
     const u = a.choices[i];
     if (!u || a.hp <= 0) return;
-    a.skills[u[0]] = (a.skills[u[0]] || 0) + 1;
+    a.skills[u[0]] = rankOf(a, u[0]) + 1;
     u[5](a);
     a.version++;
     a.pending--;
     a.choices = [];
-    this.burst(a, "#ffeb64", 22);
+    if (!a.id) this.burst(a, "#efbd59", 16);
     this.offer(a);
   }
   ring(p, r, color) {
@@ -877,7 +1010,25 @@ class Match {
       target.grace = 0.34;
     }
     if (!Number.isFinite(n) || n <= 0) return;
-    const critical = direct && !by.id && Math.random() < by.crit;
+    const critical = direct && !by.dragon && Math.random() < by.crit * (by.id ? 0.55 : 1);
+    if (direct) {
+      if (by.firstStrike && !(by.strikeAt > this.time)) {
+        n *= 1 + 0.18 * mastery(by, "firstStrike");
+        by.strikeAt = this.time + 1;
+      }
+      if (target.resilience && !(target.resistAt > this.time)) {
+        n *= 0.6;
+        target.resistAt = this.time + 6 / mastery(target, "resilience");
+      }
+      if (by.glass) n *= 2.5;
+      if (by.machine) n *= 0.5;
+      if (by.mark) {
+        by.stacks = by.markSlot === target.slot && by.markUntil >= this.time ? Math.min(6, by.stacks + 1) : 0;
+        by.markSlot = target.slot;
+        by.markUntil = this.time + 2;
+        n *= 1 + 0.08 * by.stacks;
+      }
+    }
     if (target.dragon && by.id) return;
     if (target.dragon && by.bane) n *= 1.6;
     if (direct && by.range && dist(by, target) > 350) n *= 1.45;
@@ -898,6 +1049,13 @@ class Match {
       if (by.shatter && target.slow > 0) n *= 1.6;
       if (!target.dragon && by.execute && target.hp - n <= target.max * 0.2) n = Math.max(n, target.hp);
     }
+    if (by.id && !by.dragon && !target.id && direct) n = Math.min(n, target.max * 0.24);
+    if (target.blood > 0) {
+      const absorb = Math.min(n, target.blood);
+      target.blood -= absorb;
+      n -= absorb;
+      if (n <= 0) return;
+    }
     const dealt = Math.min(n, target.hp);
     target.trail = Math.max(target.trail, target.hp);
     target.hp -= n;
@@ -905,6 +1063,16 @@ class Match {
     if (target.dragon) target.attacker = by;
     if (direct) {
       target.flash = 0.12;
+      if (target.hp > 0 && target.retaliate && !(target.retaliateAt > this.time)) {
+        target.retaliateAt = this.time + 4;
+        this.volley(target, target, 6, 0.58 * mastery(target, "retaliate"));
+      }
+      if (by.ramp) {
+        by.haste = Math.min(0.45, (by.hasteUntil > this.time ? by.haste : 0) + 0.075);
+        by.hasteUntil = this.time + 1.6;
+      }
+      if (by.parasite && !secondary && !target.infest)
+        target.infest = { source: by, remaining: 3, at: this.time + 0.5, damage: n * 0.18 };
       if (by.fire) {
         target.burn = 2;
         target.burner = by;
@@ -931,6 +1099,11 @@ class Match {
       return;
     }
     target.hp = 0;
+    target.landing = null;
+    target.dash = 0;
+    target.infest = null;
+    target.doubleAt = null;
+    target.shadowPos = null;
     target.respawn = target.dragon ? 34 : target.id ? 2.45 : 4;
     target.deaths++;
     target.finisher = by.name;
@@ -940,11 +1113,29 @@ class Match {
       by,
       target.dragon ? Math.max(42, by.next + 18) : by.id ? 5 : target.elite ? 10 : !target.id ? 12 : 3,
     );
-    if (by.hp > 0) this.heal(by, target.dragon ? 60 : by.id ? 26 : 6);
+    if (by.hp > 0) this.heal(by, target.dragon ? 60 : by.id ? 18 : 6);
+    if (by.hp > 0 && !by.dragon) {
+      if (by.refresh) by.dashWait = 0;
+      if (by.storm) this.volley(by, target, 8 + 4 * by.storm, 0.6);
+      if (by.harvest) this.heal(by, by.max * 0.06 * by.harvest);
+      if (by.doubleHeal && !target.dragon) {
+        if (by.doubleAt != null && this.time - by.doubleAt <= 2) {
+          this.heal(by, by.max * 0.25);
+          this.label(by, "+25% HP", "#96e2ad");
+          by.doubleAt = null;
+        } else by.doubleAt = this.time;
+      }
+      if (by.execution) {
+        const next = this.nearest(target, 650, null, by);
+        if (next)
+          for (const offset of [-0.14, 0, 0.14])
+            this.launch(by, target, angle(target, next) + offset, 0.75, true);
+      }
+    }
     this.burst(target, target.color, 24);
     if (target.dragon) {
       by.dragons++;
-      if (by.hp > 0) by.trophies++;
+
       this.label(target, "+" + Math.max(42, by.next + 18) + " XP", "#ffe66d");
       this.ring(target, 148, "#ff8627");
     }
@@ -958,9 +1149,9 @@ class Match {
     }
     if (!by.id) {
       by.shake = 6;
-      if (by.refresh) by.dashWait = 0;
+
       this.ring(target, 76, "#ffd437");
-      if (by.storm) this.volley(by, target, 8 + 4 * by.storm, 0.6);
+
       this.cue(by, "kill");
       this.label(by, "+1  •  " + target.name, "#ffe354");
     }
@@ -972,12 +1163,34 @@ class Match {
       }
     }
   }
-  launch(owner, origin, dir, power = 1, secondary = false) {
+  launch(owner, origin, dir, power = 1, secondary = false, orbitalNova = false) {
     const speed = (owner.id ? 430 : 715) * owner.velocity;
-    const orbit = owner.orbit && !secondary;
+    const orbit = owner.orbit && (!secondary || orbitalNova);
     const spin = orbit
-      ? { dir, angle: 0, rotation: 1, radius: 36, lap: 0, rate: 4.85 * owner.velocity }
+      ? {
+          dir,
+          angle: 0,
+          laps: Number(owner.orbit),
+          rotation: owner.counter && owner.shotsFired % 2 === 0 ? -1 : 1,
+          radius: 36,
+          lap: 0,
+          rate: 4.85 * owner.velocity,
+        }
       : null;
+    // Bound the live projectile count per archer without starving other shooters.
+    if (this.shots.length >= 26) {
+      const limit = owner.id ? 26 : 144;
+      let count = 0,
+        first;
+      for (const s of this.shots)
+        if (s.owner === owner && s.ttl > 0) {
+          if (!first || (first.spin && !s.spin)) first = s;
+          if (++count >= limit) {
+            first.ttl = 0;
+            break;
+          }
+        }
+    }
     this.shots.push({
       owner,
       x: origin.x,
@@ -995,31 +1208,51 @@ class Match {
     });
   }
   shoot(a) {
-    a.delay = 1 / a.rate;
+    a.delay =
+      1 /
+      (a.rate *
+        (a.machine ? 3 : 1) *
+        (a.singularity ? 0.7 : 1) *
+        (a.hasteUntil > this.time ? 1 + a.haste : 1));
     a.shotsFired++;
     const power = a.pulseShot && a.shotsFired % 4 === 0 ? 2 : 1;
-    this.salvo(a, power);
+    const extra = a.quiver ? clamp(Math.floor(this.time - (a.lastShot ?? 0)), 0, 3) : 0;
+    a.lastShot = this.time;
+    const start = this.shots.length;
+    this.salvo(a, power, extra);
+    if (a.hole && a.shotsFired % 5 === 0) this.shots[start].hole = true;
     if (a.echo) {
       a.echoWait = Math.min(0.16, a.delay * 0.5);
       a.echoPower = power * 0.7;
     }
   }
-  salvo(a, power) {
+  salvo(a, power, extra = 0) {
     a.recoil = 0.115;
-    if (!a.id) this.cue(a, "arrow");
-    const spread = a.orbit ? Math.min(0.7, TAU / (a.count + 1)) : 0.14;
-    for (let i = 0; i < a.count; i++) this.launch(a, a, a.aim + (i - (a.count - 1) / 2) * spread, power);
-    if (a.rear) this.launch(a, a, a.aim + Math.PI, power);
-    if (a.sides) for (const d of [-1, 1]) this.launch(a, a, a.aim + (d * Math.PI) / 2, power);
+    this.cue(a, "arrow");
+    const count = a.count + extra,
+      spread = a.orbit ? Math.min(0.7, TAU / (count + 1)) : 0.14;
+    const fire = (dir) => {
+      this.launch(a, a, dir, power);
+      if (a.mirror)
+        for (let i = 0; i < a.pets; i++) {
+          const pet = this.satellite(i, a);
+          if (clearShot(a, pet))
+            this.launch(a, pet, dir, power * 0.42 * a.satellitePower * mastery(a, "mirror"), true);
+        }
+    };
+    for (let i = 0; i < count; i++) fire(a.aim + (i - (count - 1) / 2) * spread);
+    if (a.rear) fire(a.aim + Math.PI);
+    if (a.sides) for (const d of [-1, 1]) fire(a.aim + (d * Math.PI) / 2);
   }
-  volley(a, p, count, power) {
-    for (let i = 0; i < count; i++) this.launch(a, p, (TAU * i) / count, power, true);
+  volley(a, p, count, power, nova = false) {
+    for (let i = 0; i < count; i++) this.launch(a, p, (TAU * i) / count, power, true, nova && a.saturn);
   }
   nearest(p, limit, skip, owner = this.hero) {
     let best = null;
     for (const a of this.list) {
-      if (a === owner || a.hp <= 0 || a.immune > 0 || skip?.has(a)) continue;
+      if (a === owner || (owner.id && a.dragon) || a.hp <= 0 || a.immune > 0 || skip?.has(a)) continue;
       const r = dist(p, a);
+      if (r < limit && owner.id && this.focusFull(owner, a)) continue;
       if (r < limit && clearShot(p, a)) {
         limit = r;
         best = a;
@@ -1047,7 +1280,44 @@ class Match {
         b.shoveY += Math.sin(angle(b, a)) * force;
       }
     }
-    if (a.pets && (a.petTimer -= dt) <= 0) {
+    if (a.shadowPos) {
+      const p = a.shadowPos;
+      if (this.time >= p.until) a.shadowPos = null;
+      else if (this.time >= p.at) {
+        p.at = this.time + 0.48;
+        const enemy = this.nearest(p, 510, null, a);
+        if (enemy) this.launch(a, p, angle(p, enemy), 0.6, true);
+      }
+    }
+    if (a.orbit && (a.solar || a.tesla) && !(a.arcAt > this.time)) {
+      a.arcAt = this.time + 0.18;
+      const orbit = this.shots.filter((s) => s.spin && s.owner === a && !s.hidden && s.ttl > 0);
+      if (a.solar) for (const s of orbit.slice(-12)) this.zone(a, s, "fire", 32, 0.6);
+      if (a.tesla && orbit.length > 1) {
+        const p = orbit[0],
+          q = orbit.reduce((u, v) => (dist(p, u) > dist(p, v) ? u : v));
+        if (clearShot(p, q)) {
+          this.fx.push({
+            x: p.x,
+            y: p.y,
+            to: { x: q.x, y: q.y },
+            dx: 0,
+            dy: 0,
+            life: 0.17,
+            color: "#80ddea",
+          });
+          const dx = q.x - p.x,
+            dy = q.y - p.y;
+          for (const b of this.list) {
+            if (b === a || b.hp <= 0) continue;
+            const t = clamp(((b.x - p.x) * dx + (b.y - p.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+            if (Math.hypot(b.x - p.x - t * dx, b.y - p.y - t * dy) < 30)
+              this.hit(b, a, a.damage * 0.14 * mastery(a, "tesla"), true, angle(p, b), true);
+          }
+        }
+      }
+    }
+    if (a.pets && !a.mirror && (a.petTimer -= dt) <= 0) {
       a.petTimer = 0.85;
       for (let i = 0; i < a.pets; i++) {
         const p = this.satellite(i, a),
@@ -1059,13 +1329,53 @@ class Match {
       }
     }
   }
+  zone(source, p, type, r, life) {
+    this.zones.push({ x: p.x, y: p.y, source, r, type, until: this.time + life, at: this.time });
+  }
+  fields() {
+    this.zones = this.zones.filter((z) => z.until > this.time);
+    for (const z of this.zones) {
+      if (z.at > this.time) continue;
+      z.at = this.time + 0.12;
+      for (const b of this.list) {
+        if (
+          b === z.source ||
+          b.hp <= 0 ||
+          b.dragon ||
+          dist(b, z) > z.r ||
+          !clearShot(z, b) ||
+          b.dash > 0 ||
+          b.immune > 0
+        )
+          continue;
+        if (z.type === "fire") {
+          b.burn = Math.max(b.burn, 0.7 * mastery(z.source, "solar"));
+          b.burner = z.source;
+        } else {
+          b.shoveX = clamp((z.x - b.x) * 5, -490, 490);
+          b.shoveY = clamp((z.y - b.y) * 5, -490, 490);
+        }
+      }
+    }
+  }
   proc(s, target) {
     const a = s.owner;
-    if (a.id || (s.secondary && !s.assist)) return;
+    if (a.dragon || (s.secondary && !s.assist)) return;
+    if (s.hole) {
+      this.zone(a, target, "void", 155, 1.35);
+      s.hole = false;
+    }
     const dir = Math.atan2(s.dy, s.dx);
     for (let i = 0; i < a.split * 2; i++) {
       this.launch(a, target, dir + (i % 2 ? 1 : -1) * (0.5 + Math.floor(i / 2) * 0.42), 0.43, true);
       this.shots.at(-1).seen.add(target);
+    }
+    if (a.crystal && target.slow > 0 && !(target.shardsAt > this.time)) {
+      target.shardsAt = this.time + 0.45;
+      for (let i = 0; i < 6; i++) {
+        this.launch(a, target, (TAU * i) / 6, 0.45 * mastery(a, "crystal"), true);
+        this.shots.at(-1).seen.add(target);
+      }
     }
     if (a.iceRing) {
       this.ring(target, 124, "#67eaff");
@@ -1084,6 +1394,10 @@ class Match {
           !clearShot(b, target)
         )
           continue;
+        if (a.plague) {
+          b.venom = 4 * mastery(a, "plague");
+          b.poisoner = a;
+        }
         const force = Math.min(dist(b, target) * 10, 460 + a.vortex * 205);
         b.shoveX = Math.cos(angle(b, target)) * force;
         b.shoveY = Math.sin(angle(b, target)) * force;
@@ -1142,7 +1456,17 @@ class Match {
       a = s.owner;
     const step = p.rate * dt;
     p.angle += step;
-    if (a.hp <= 0 || p.angle >= TAU * 2 - 1e-8) {
+    if (a.hp <= 0 || p.angle >= TAU * p.laps - 1e-8) {
+      const enemy = a.eclipse && a.hp > 0 && !s.hidden && this.nearest(s, 620, null, a);
+      if (enemy) {
+        s.spin = null;
+        s.ttl = 1;
+        s.seen.clear();
+        s.dx = s.speed * Math.cos(angle(s, enemy));
+        s.dy = s.speed * Math.sin(angle(s, enemy));
+        s.power *= mastery(a, "eclipse");
+        return false;
+      }
       s.ttl = 0;
       return false;
     }
@@ -1154,11 +1478,12 @@ class Match {
       if (a.returning) p.rotation *= -1;
     }
     p.dir += step * p.rotation;
-    let radius = a.returning && lap ? 174 - 105 * (p.angle / TAU - 1) : 166;
+    let radius = a.returning && lap ? 174 - 105 * (p.angle / TAU - lap) : 166;
     if (a.seek) {
       const lock = this.nearest(s, 100 + a.seek * 35, s.seen, a);
       if (lock) radius = clamp(dist(a, lock), 75, 210 + a.seek * 14);
     }
+    if (a.spiral) radius += Math.min(190, ((32 * p.angle) / TAU) * mastery(a, "spiral"));
     p.radius += clamp(radius - p.radius, -dt * 550, dt * 550);
     const x = a.x + p.radius * Math.cos(p.dir),
       y = a.y + p.radius * Math.sin(p.dir);
@@ -1180,7 +1505,43 @@ class Match {
     const count = this.shots.length;
     for (let i = 0; i < count; i++) {
       const s = this.shots[i];
+      if (s.ttl <= 0) continue;
       s.ttl -= dt;
+      const owner = s.owner;
+      if (s.hole && (s.ttl < 0.98 || s.spin?.angle > Math.PI)) {
+        this.zone(owner, s, "void", 155, 1.35);
+        s.hole = false;
+      }
+      if (
+        !s.hidden &&
+        ((s.spin && owner.intercept && !(owner.blockAt > this.time)) ||
+          (owner.singularity && !s.secondary && !(owner.absorbAt > this.time)))
+      ) {
+        const absorb = owner.singularity && !s.secondary && !(owner.absorbAt > this.time);
+        for (const other of this.shots) {
+          if (
+            other.owner === owner ||
+            other.ttl <= 0 ||
+            other.spin ||
+            other.owner.dragon ||
+            dist(other, s) > (absorb ? 85 : 32) ||
+            !clearShot(s, other)
+          )
+            continue;
+          if (absorb && dist(other, s) > 32) {
+            other.dx += (s.x - other.x) * dt * 160;
+            other.dy += (s.y - other.y) * dt * 160;
+            continue;
+          }
+          other.ttl = 0;
+          if (absorb) {
+            s.power = Math.min(s.power + 0.6, 5);
+            owner.absorbAt = this.time + 0.24;
+          } else owner.blockAt = this.time + 0.6 / mastery(owner, "intercept");
+          this.burst(s, "#86cfcd", 4);
+          break;
+        }
+      }
       if (s.spin) {
         if (!this.spinArrow(s, dt)) continue;
       } else {
@@ -1198,7 +1559,7 @@ class Match {
           if (b) {
             const dir = Math.atan2(s.dy, s.dx),
               offset = angle(s, b) - dir;
-            const turn = dt * s.owner.seek * 2.35;
+            const turn = dt * s.owner.seek * (s.owner.id ? 1.05 : 2.35);
             const heading = dir + clamp(Math.atan2(Math.sin(offset), Math.cos(offset)), -turn, turn);
             s.dx = Math.cos(heading) * s.speed;
             s.dy = Math.sin(heading) * s.speed;
@@ -1213,12 +1574,19 @@ class Match {
             continue;
           }
           if (s.bounces-- <= 0) {
+            if (s.hole) this.zone(s.owner, s, "void", 155, 1.35);
             s.ttl = 0;
             this.burst(s, "#f8e6ab", 3);
             continue;
           }
           if (b ? s.x <= b.x - 3 || s.x >= b.x + b.w + 3 : x < 0 || x > W) s.dx *= -1;
           else s.dy *= -1;
+          const lock = owner.bank && this.nearest(s, 560, s.seen, owner);
+          if (lock) {
+            s.dx = Math.cos(angle(s, lock)) * s.speed;
+            s.dy = Math.sin(angle(s, lock)) * s.speed;
+            s.power *= mastery(owner, "bank");
+          }
           continue;
         }
         s.x = x;
@@ -1229,13 +1597,15 @@ class Match {
         s.power *= 1.6;
       }
       const defender = this.list.find(
-        (d) => d !== s.owner && !d.id && d.hp > 0 && d.shield && dist(s, d) < 70 && clearShot(s, d),
+        (d) => d !== s.owner && !d.dragon && d.hp > 0 && d.shield && dist(s, d) < 70 && clearShot(s, d),
       );
       if (defender && !s.spin && !s.reflected) {
         s.reflected = true;
         defender.shield--;
         defender.shieldTimer = 6;
         s.owner = defender;
+        s.back = false;
+        s.assist = false;
         s.dx *= -1.52;
         s.dy *= -1.52;
         s.ttl = 1;
@@ -1253,17 +1623,28 @@ class Match {
             : s.owner.id
               ? 24
               : TARGET_RADIUS + 5 + (bodyScale(a) - 1.46) * 22 + (s.owner.size - 1) * 7;
-        if (Math.hypot(s.x - a.x, s.y - a.y + (s.owner.id ? 0 : 10)) > radius || !clearShot(s, a)) continue;
+        if (
+          Math.hypot(s.x - a.x, s.y - a.y + (s.owner.id ? 0 : 10)) >
+            radius + ((s.owner.giant || 0) + (a.giant || 0)) * 3 ||
+          !clearShot(s, a)
+        )
+          continue;
         s.seen.add(a);
-        if (a.immune <= 0) {
-          this.hit(
-            a,
-            s.owner,
-            s.owner.damage * s.power * (s.spin ? s.owner.satellitePower * (0.72 + 0.1 * s.owner.pierce) : 1),
-            true,
-            Math.atan2(s.dy, s.dx),
-            s.secondary,
-          );
+        if (a.immune <= 0 && !(s.owner.id && !a.id && a.grace > 0)) {
+          const o = s.owner;
+          let boost = s.spin
+            ? o.satellitePower * (0.72 + 0.1 * o.pierce) * (1 + 0.25 * s.spin.lap * mastery(o, "centrifuge"))
+            : 1;
+          if (s.spin && s.secondary && o.saturn) boost *= mastery(o, "saturn");
+          if (s.spin && s.spin.rotation < 0 && o.counter) boost *= mastery(o, "counter");
+          if ((s.back || (o.returning && s.spin?.lap % 2)) && o.saw) boost *= 2 * mastery(o, "saw");
+          if (o.cascade && s.pierce > 0 && !s.secondary) {
+            for (const sign of [-1, 1]) {
+              this.launch(o, a, Math.atan2(s.dy, s.dx) + sign * 0.32, s.power * 0.45, true);
+              this.shots.at(-1).seen.add(a);
+            }
+          }
+          this.hit(a, s.owner, s.owner.damage * s.power * boost, true, Math.atan2(s.dy, s.dx), s.secondary);
           this.proc(s, a);
         }
         if (s.spin) continue;
@@ -1351,7 +1732,17 @@ class Match {
     );
     if ((this.balanceTime = (this.balanceTime || 0) - dt) <= 0) {
       this.balanceTime = 0.8;
-      for (const a of this.list) if (a.id && a.hp > 0) this.scaleOpponent(a);
+      for (let a of this.list)
+        if (a.id && a.hp > 0) {
+          // After the last high-level player leaves, retire over-levelled builds.
+          if (!a.dragon && a.level > this.threat + 4) {
+            const { x, y, kills, deaths, slot, name } = a;
+            const fraction = a.hp / a.max;
+            a = this.replaceSlot(slot, false, name);
+            Object.assign(a, { x, y, kills, deaths, hp: a.max * fraction, immune: 0 });
+          }
+          this.scaleOpponent(a);
+        }
     }
     for (const p of this.list) {
       if (p.id || p.hp <= 0 || p.level < 15) continue;
@@ -1372,27 +1763,64 @@ class Match {
       }
     }
   }
+  train(a, level) {
+    // Each bot has a preferred pair, but must actually draft its ingredients.
+    const pairs = upgrades.filter((u) => u.needs?.length === 2);
+    const plan = pairs[Math.max(0, a.id - 1) % pairs.length];
+    const score = (u) => {
+      if (u === plan) return 100;
+      if (plan.needs.includes(u[0]) && !rankOf(a, u[0])) return 90;
+      if (u.evolution) return 75;
+      if (u.tier === 4) return 63;
+      if (["Жаростойкость", "Охота на драконов", "Чешуя"].includes(u[0])) return -5;
+      if (u === upgrades[10] && !a.orbit && !plan.needs.includes("Орбита")) return -2;
+      if (a.orbit && u === upgrades[10]) return 60;
+      return u.tier * 4 + Math.random() * 7;
+    };
+    while (a.level < level) {
+      a.xp = a.next;
+      this.offer(a);
+      if (a.reroll && !a.choices.some((u) => score(u) >= 75)) this.revise(a, -1);
+      const scores = a.choices.map(score);
+      this.choose(scores.indexOf(Math.max(...scores)), a);
+    }
+  }
   scaleOpponent(a, reset = false) {
     const t = this.threat - 1;
     const elite = !a.dragon && t >= 6 && (a.id % 4 === 0 || (t >= 14 && a.id % 3 === 0));
     a.elite = elite;
+    if (!a.dragon) {
+      const natural = a.xp >= a.next && a.level < this.threat + 2 ? 1 : 0;
+      const level = Math.max(a.level + natural, Math.floor(1 + t * (elite ? 1 : 0.82)));
+      const fraction = a.hp / a.max;
+      this.train(a, level);
+      a.hp = fraction * a.max;
+    }
+    const skill = (i) => rankOf(a, upgrades[i][0]);
     const hp = a.dragon
       ? 1200 + 105 * t + 3 * t * t
-      : Math.round((170 + 17 * t + 0.65 * t * t + 12 * (a.level - 1)) * (elite ? 1.28 : 1));
-    if (reset || hp > a.max || (a.dragon && hp < a.max)) {
+      : Math.round(
+          (170 + 14 * t + Math.min(t, 45) * 0.38 * t + 18 * skill(6)) * (elite ? 1.18 : 1) * healthFactor(a),
+        );
+    if (reset || hp !== a.max) {
       a.hp = reset ? hp : (a.hp * hp) / a.max;
       a.max = hp;
     }
     if (a.dragon) return;
-    a.damage = (a.stance === 2 ? 21 : 17) + 0.76 * t + 0.66 * (a.level - 1);
-    a.speed = (a.stance === 0 ? 178 : 154) + Math.min(96, t * 4);
-    a.rate = (a.stance === 2 ? 1.22 : 1.55) + Math.min(0.62, t * 0.025);
-    a.velocity = (a.stance === 2 ? 1.18 : 1.02) + Math.min(0.35, t * 0.013);
-    a.count = Math.max(a.level >= 5 && a.stance !== 2 ? 2 : 1, elite && t >= 22 ? 3 : elite ? 2 : 1);
-    if (elite) {
-      a.bounce = 1;
-      a.pierce = 1;
-    }
+    a.damage = (a.stance === 2 ? 21 : 17) + 0.76 * t + skill(4) * 3 + skill(21) * 2;
+    a.speed = ((a.stance === 0 ? 178 : 154) + Math.min(85, t * 3)) * 1.12 ** skill(9);
+    a.rate = ((a.stance === 2 ? 1.22 : 1.55) + Math.min(0.48, t * 0.022)) * 1.13 ** skill(3);
+    a.velocity = (a.stance === 2 ? 1.18 : 1.02) + Math.min(0.25, t * 0.01) + 0.09 * skill(29);
+    a.count = Math.max(1 + skill(0), elite ? 2 : 1);
+    a.bounce = Math.max(skill(2), elite ? 1 : 0);
+    a.pierce = Math.max(skill(14), elite ? 1 : 0);
+  }
+  focusFull(a, b) {
+    if (b.id) return false;
+    let n = 0;
+    for (const v of this.list)
+      if (v !== a && v.id && !v.dragon && v.hp > 0 && v.enemy === b && ++n >= 2) return true;
+    return false;
   }
   bot(a, dt) {
     if ((a.brain -= dt) <= 0) {
@@ -1401,7 +1829,8 @@ class Match {
       a.enemy = null;
       for (const b of this.list) {
         if (b === a || b.hp <= 0 || b.dragon) continue;
-        const d = dist(a, b) * (b.id ? 1 : Math.max(0.78, 1.02 - b.level * 0.012));
+        if (this.focusFull(a, b)) continue;
+        const d = dist(a, b);
         if (d < best && clearShot(a, b)) {
           a.enemy = b;
           best = d;
@@ -1423,15 +1852,18 @@ class Match {
     const b = a.enemy;
     if (b && b.hp > 0) {
       const d = dist(a, b);
-      const hold = b.orbit && this.threat >= 4 ? 355 : [155, 265, 350][a.stance];
+      const hold = a.orbit ? 145 : b.orbit && this.threat >= 4 ? 355 : [155, 265, 350][a.stance];
       const dir = angle(a, b) + a.turn * (d < hold - 55 ? 2.45 : d < hold + 55 ? 1.48 : 0.58);
       a.vx = Math.cos(dir);
       a.vy = Math.sin(dir);
       a.aim = angle(a, { x: b.x + b.vx * d * 0.0018, y: b.y + b.vy * d * 0.0018 });
+      const crowded = a.delay <= 0 && this.shots.reduce((n, s) => n + (s.owner === a && s.ttl > 0), 0) >= 14;
+      if (crowded) a.delay = 0.18;
       if (a.delay <= 0 && b.immune <= 0.3 && a.immune <= 0.25 && clearShot(a, b)) {
         a.aim += rand(-0.075, 0.075);
         this.shoot(a);
-        a.delay *= rand(0.92, 1.17);
+        a.delay = Math.max(0.22, a.delay * rand(0.97, 1.22));
+        if (a.count >= 3 || a.echo) a.delay *= 1.24;
       }
     } else {
       a.aim = angle(a, a.goal || this.hero);
@@ -1470,33 +1902,92 @@ class Match {
       }
     }
   }
+  dash(a, dir) {
+    a.dir = dir;
+    a.dash = 0.15;
+    a.dashWait = a.recharge;
+    a.rammed = [];
+    if (a.purge) {
+      const radius = 120 * mastery(a, "purge");
+      for (const s of this.shots)
+        if (s.owner !== a && !s.owner.dragon && !s.spin && dist(s, a) < radius && clearShot(a, s)) s.ttl = 0;
+      this.ring(a, radius, "#72acbc");
+    }
+    if (a.nova) this.volley(a, a, 8 + 4 * a.nova, 1, true);
+    if (a.phase) a.immune = Math.max(a.immune, 0.75);
+    if (a.shadow) a.shadowPos = { x: a.x, y: a.y, at: this.time, until: this.time + 3 };
+    if (a.dashHeal && a.hp < a.max * 0.4 && !(a.bandageAt > this.time)) {
+      a.bandageAt = this.time + 8;
+      this.heal(a, a.max * 0.15);
+    }
+    this.cue(a, "dash");
+    // Reserve a free landing before crossing a wall, including the archer's radius.
+    const at = (d) => ({
+      x: clamp(a.x + d * Math.cos(dir), 19, W - 19),
+      y: clamp(a.y + d * Math.sin(dir), 19, H - 19),
+    });
+    const open = (p) => !blocks.some((b) => overlap(p.x, p.y, 18, b));
+    let end = at(126);
+    if (!open(end)) {
+      let d = 130;
+      while (d <= 208 && !open(at(d))) d += 4;
+      if (d > 208) {
+        d = 122;
+        while (d > 0 && !open(at(d))) d -= 4;
+      }
+      end = at(Math.max(0, d));
+    }
+    a.landing = end;
+  }
   move(a, dt, input) {
-    if (a.id) this.bot(a, dt);
-    else {
+    if (a.id) {
+      this.bot(a, dt);
+      if (a.dashWait <= 0 && a.enemy && (a.evade > 0.22 || (a.ram && dist(a, a.enemy) < 150))) {
+        this.dash(a, a.ram && dist(a, a.enemy) < 150 ? angle(a, a.enemy) : Math.atan2(a.vy, a.vx));
+      }
+    } else {
       a.aim = input.aim;
       a.vx = input.x;
       a.vy = input.y;
       if (input.dash && a.dashWait <= 0) {
-        a.dash = 0.15;
-        a.dashWait = a.recharge;
-        a.dir = a.vx || a.vy ? Math.atan2(a.vy, a.vx) : a.aim;
-        if (a.nova) this.volley(a, a, 8 + 4 * a.nova, 1);
-        if (a.phase) a.immune = Math.max(a.immune, 0.75);
-        this.cue(a, "dash");
+        this.dash(a, a.vx || a.vy ? Math.atan2(a.vy, a.vx) : a.aim);
       }
       if (input.fire && a.delay <= 0) this.shoot(a);
     }
-    const speed = a.speed * (a.slow > 0 ? 0.56 : 1);
+    const speed = a.speed * (a.slow > 0 ? 0.56 : 1) * (a.colossus ? 0.7 : 1) * (1 - 0.08 * (a.giant || 0));
     a.vx = a.vx * speed + a.shoveX;
     a.vy = a.vy * speed + a.shoveY;
     a.shoveX *= Math.exp(-dt * 14);
     a.shoveY *= Math.exp(-dt * 14);
-    if (a.dash > 0) {
-      a.vx = 830 * Math.cos(a.dir);
-      a.vy = 830 * Math.sin(a.dir);
+    if (a.landing) {
+      const f = Math.min(1, dt / Math.max(a.dash, dt));
+      a.vx = ((a.landing.x - a.x) * f) / dt;
+      a.vy = ((a.landing.y - a.y) * f) / dt;
+      a.x += a.vx * dt;
+      a.y += a.vy * dt;
+      if (f === 1) a.landing = null;
       this.burst(a, "white", 1);
+      if (a.ram)
+        for (const b of this.list) {
+          if (
+            b === a ||
+            b.hp <= 0 ||
+            b.immune > 0 ||
+            b.dash > 0 ||
+            a.rammed.includes(b.slot) ||
+            dist(a, b) > 52
+          )
+            continue;
+          a.rammed.push(b.slot);
+          this.hit(b, a, a.damage * 1.8, true, a.dir);
+          b.shoveX = 700 * Math.cos(a.dir);
+          b.shoveY = 700 * Math.sin(a.dir);
+        }
+      a.dash = Math.max(0, a.dash - dt);
+      return;
     }
     // Separate overlapping archers without pushing either through a wall.
+    if (a.dash > 0) a.dash = Math.max(0, a.dash - dt);
     if (a.dash <= 0) {
       for (const b of this.list) {
         if (b === a || b.hp <= 0 || b.dash > 0) continue;
@@ -1521,6 +2012,8 @@ class Match {
     }
   }
   respawnActor(a) {
+    this.shots = this.shots.filter((s) => s.owner !== a);
+    this.zones = this.zones.filter((z) => z.source !== a);
     if (a.dragon) {
       this.scaleOpponent(a, true);
       Object.assign(a, { delay: 2, rest: 0, immune: 1.5, burn: 0, venom: 0, attacker: null });
@@ -1552,6 +2045,7 @@ class Match {
     this.time += dt;
     this.director(dt);
     this.updateHazards(dt);
+    this.fields();
     for (const a of this.list) {
       if (a.hp <= 0) {
         if ((a.id || this.network) && (a.respawn -= dt) <= 0) this.respawnActor(a);
@@ -1565,9 +2059,20 @@ class Match {
       a.pulse = Math.max(0, a.pulse - dt);
       if ((a.comboTime -= dt) <= 0) a.combo = 0;
       a.healBudget = Math.min(18, a.healBudget + dt * 13);
-      for (const key of ["dash", "dashWait", "flash", "delay", "immune", "slow", "rest"]) {
+      for (const key of ["dashWait", "flash", "delay", "immune", "slow", "rest"]) {
         if (a[key] > 0) a[key] -= dt;
       }
+      if (a.spring && a.hp < a.max && !(a.springAt > this.time)) {
+        this.heal(a, a.max * 0.1 * mastery(a, "spring"));
+        a.springAt = this.time + 8;
+      }
+      if (a.infest && this.time >= a.infest.at) {
+        const bug = a.infest;
+        bug.at += 0.5;
+        this.hit(a, bug.source, bug.damage);
+        if (--bug.remaining === 0) a.infest = null;
+      }
+      if (a.hp <= 0) continue;
       if (a.burn > 0) {
         a.burn -= dt;
         this.hit(a, a.burner, a.burner.heat * dt);
@@ -1580,7 +2085,7 @@ class Match {
       }
       if (this.over) return;
       if (a.hp <= 0) continue;
-      if (a.rest <= 0 && !a.dragon) this.heal(a, (a.id ? 2 : 3) * dt);
+      if (a.rest <= 0 && !a.dragon) this.heal(a, ((a.id ? 2 : 3) + a.max * 0.02 * (a.restHeal || 0)) * dt);
 
       a.recoil = Math.max(0, a.recoil - dt);
       a.trail = Math.max(a.hp, a.trail - a.max * dt * 1.6);
@@ -1604,7 +2109,7 @@ class Match {
         const r = dist(d, a);
         if (r < (a.id ? 24 : 32)) {
           this.drops.splice(j, 1);
-          if (heart) this.heal(a, 32);
+          if (heart) this.heal(a, 32 + a.max * 0.12 * mastery(a, "medkit"));
           else this.earn(a, 1);
           this.burst(d, heart ? "#ff7584" : "#8affff", 5);
           if (!a.id) this.cue(a, "gem");
@@ -1618,7 +2123,7 @@ class Match {
       const p = this.place();
       if (dist(p, this.hero) > 100) this.drop(p, Math.random() < 0.06 ? "heart" : "gem");
     }
-    for (const a of this.list) if (!a.id) this.companions(dt, a);
+    for (const a of this.list) if (!a.dragon) this.companions(dt, a);
     this.arrows(dt);
     this.fx = this.fx.filter((f) => {
       if (f.size) f.dy += 265 * dt;

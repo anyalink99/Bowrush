@@ -6,14 +6,17 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#178be7" />
+    <meta name="theme-color" content="#e6dfce" />
     <title>Bowrush — Арена лучников</title>
-    <link rel="icon" href="assets/bowrush.svg" />
-    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="assets/archer.svg" />
+    <link id="sandStyle" rel="stylesheet" href="style.css" />
+    <link id="classicStyle" rel="stylesheet" media="not all" href="classic.css" />
+    <link rel="stylesheet" href="themes.css" />
     <script defer src="assets/effects.js"></script>
     <script defer src="arena.js"></script>
     <script defer src="art.js"></script>
     <script defer src="progress.js"></script>
+    <script defer src="classic.js"></script>
     <script defer src="game.js"></script>
     <script defer src="network.js"></script>
   </head>
@@ -73,11 +76,13 @@
     </svg>
     <canvas id="arena" hidden></canvas>
     <main id="menu">
+      <div id="yard"></div>
       <div id="wind"></div>
       <button id="record" title="Статистика" aria-label="Статистика">
         <svg><use href="#cup" /></svg>Рекорд <b id="best">0</b>
       </button>
       <div class="tools">
+        <button class="round" type="button" id="help" aria-label="Как играть">?</button>
         <button class="round audio" aria-label="Звук">
           <svg><use href="#sound" /></svg>
         </button>
@@ -86,7 +91,8 @@
         </button>
       </div>
       <form id="start">
-        <img id="logo" src="assets/bowrush.svg" alt="Bowrush" draggable="false" />
+        <img id="logo" src="assets/archer.svg" alt="" draggable="false" />
+        <strong class="wordmark">BOWRUSH</strong>
         <label class="name">
           <svg><use href="#person" /></svg>
           <input
@@ -99,21 +105,24 @@
           />
           <svg><use href="#pen" /></svg>
         </label>
-        <div id="modeLabel">ОНЛАЙН</div><button class="gold" type="submit">
-          <svg><use href="#play" /></svg>Играть
+        <button class="gold" type="submit">
+          <svg><use href="#play" /></svg>ИГРАТЬ
         </button>
-        <div class="subactions">
-          <button type="button" class="help" id="room">
-            <svg><use href="#person" /></svg><span>Переключить на соло</span>
-          </button>
-          <button type="button" class="help" id="help"><i>?</i>Как играть</button>
+        <div class="modes">
+          <button type="button" id="online" aria-pressed="true">Онлайн</button>
+          <span>/</span>
+          <button type="button" id="room" aria-pressed="false">Соло</button>
         </div>
       </form>
+      <button class="themeSwitch" id="theme" title="Сменить оформление">Тема · Песчаный двор</button>
     </main>
     <section id="hud" hidden>
       <div id="networkBadge"></div>
       <div id="tray" hidden>
-        <div id="badge"></div>
+        <div class="draft">
+          <div id="badge"></div>
+          <button id="reroll">Переброс</button>
+        </div>
         <div id="choices"></div>
       </div>
       <button class="round" id="pause" aria-label="Пауза">

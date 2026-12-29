@@ -46,7 +46,7 @@ test("An arrow hits once, awards a point and keeps combat running past 12 kills"
   assert.ok(m.time > t);
 });
 
-test("Crates block movement even during a dash, and reflect upgraded shots", () => {
+test("A dash clears a crate and upgraded arrows still reflect", () => {
   const m = duel(),
     a = m.hero;
   Object.assign(a, { x: 895, y: 703, bounce: 1, aim: Math.PI });
@@ -55,7 +55,8 @@ test("Crates block movement even during a dash, and reflect upgraded shots", () 
   assert.ok(m.shots[0].dx > 0);
   assert.equal(m.shots[0].bounces, 0);
   for (let i = 0; i < 18; i++) m.move(a, 1 / 90, { ...idle, x: -1, dash: i === 0 });
-  assert.ok(a.x >= 860);
+  assert.ok(a.x <= 766);
+  assert.ok(!blocks.some((b) => overlap(a.x, a.y, 18, b)));
   assert.ok(a.dashWait > 0);
 });
 
@@ -122,9 +123,9 @@ test("Queued rewards preserve choices, even after 200 levels", () => {
   m.offer();
   assert.equal(m.choices, draft);
   assert.equal(m.pending, 2);
-  assert.equal(draft[0][0], "Орбита");
+  const first = draft[0][0];
   m.choose(0);
-  assert.equal(a.orbit, true);
+  assert.equal(a.skills[first], 1);
   assert.equal(m.pending, 1);
   m.choose(0);
   for (let i = 0; i < 200; i++) {
@@ -134,12 +135,15 @@ test("Queued rewards preserve choices, even after 200 levels", () => {
     m.choose(i % 3);
   }
   assert.equal(a.level, 203);
-  assert.ok(a.damage > 30);
+  assert.equal(
+    Object.values(a.skills).reduce((x, y) => x + y, 0),
+    202,
+  );
 });
 test("Orbit only converts arrows that were fired and expires after exactly two laps", () => {
   const m = duel(),
     [a, b] = m.list;
-  Object.assign(a, { x: 1120, orbit: true, count: 3, crit: 0, fire: true });
+  Object.assign(a, { x: 1120, orbit: 2, count: 3, crit: 0, fire: true });
   Object.assign(b, { x: 1120, y: 966, max: 10000, hp: 10000 });
   m.companions(0.01);
   assert.equal(m.shots.length, 0);
@@ -160,7 +164,7 @@ test("Orbit only converts arrows that were fired and expires after exactly two l
 test("Orbit follows its owner, accelerates and reverses with boomerang", () => {
   const m = duel(),
     a = m.hero;
-  Object.assign(a, { x: 1120, orbit: true, velocity: 1.4, returning: true });
+  Object.assign(a, { x: 1120, orbit: 2, velocity: 1.4, returning: true });
   m.shoot(a);
   const s = m.shots[0];
   for (let i = 0; i < 105; i++) {
@@ -257,10 +261,10 @@ test("Fifth-level draft guarantees rarity, and combo-only cards have prerequisit
     m.choices = [];
     m.pending = 0;
     m.offer();
-    assert.ok(m.choices.some((u) => u.tier >= 1));
+    assert.ok(m.choices.some((u) => u.tier >= 2));
     assert.ok(m.choices.every((u) => !u[6] || u[6](a)));
   }
-  assert.ok(upgrades.every((u) => u.tier >= 0 && u.tier <= 3));
+  assert.ok(upgrades.every((u) => u.tier >= 0 && u.tier <= 4));
 });
 test("Human controllers have separate experience, drafts and combo. PvP defeats do not stop the room", () => {
   const m = duel(),
@@ -273,6 +277,7 @@ test("Human controllers have separate experience, drafts and combo. PvP defeats 
   assert.equal(a.level, 1);
   assert.equal(b.level, 2);
   assert.equal(m.choices.length, 0);
+  b.choices[0] = upgrades[10];
   m.choose(0, b);
   assert.ok(b.orbit && !a.orbit);
   assert.notEqual(a.skills, b.skills);
@@ -336,7 +341,8 @@ test("Dragons hold position, fire, reward XP and return at their nest", () => {
   assert.equal(a.dragons, 1);
   assert.ok(a.xp >= 42);
   m.offer();
-  assert.ok(a.choices.some((u) => u.tier >= 2));
+  assert.equal(a.pending, a.level - 1);
+  assert.equal(a.pending, 2);
   d.respawn = 0.001;
   m.tick(0.01, idle);
   assert.deepEqual([d.x, d.y], [x, y]);
@@ -385,4 +391,167 @@ test("First bot needs six non-critical hits at base damage", () => {
   assert.ok(b.hp > 0);
   m.hit(b, a, a.damage, true);
   assert.equal(b.hp, 0);
+});
+
+function grant(a, name, n = 1) {
+  const u = upgrades.find((c) => c[0] === name);
+  for (let i = 0; i < n; i++) {
+    a.skills[name] = (a.skills[name] || 0) + 1;
+    u[5](a);
+  }
+}
+test("Each orbit rank adds one lap, only rank five unlocks advanced trajectories", () => {
+  for (let rank = 1; rank <= 5; rank++) {
+    const m = duel(),
+      a = m.hero;
+    grant(a, "Орбита", rank);
+    m.shoot(a);
+    const step = (2 * Math.PI) / m.shots[0].spin.rate / 100;
+    for (let i = 1; i < 100 * rank; i++) m.arrows(step);
+    assert.equal(m.shots.length, 1);
+    m.arrows(step);
+    assert.equal(m.shots.length, 0);
+    assert.equal(upgrades.find((u) => u[0] === "Спираль")[6](a), rank === 5);
+  }
+});
+test("Milestones follow queued levels and a reroll does not consume a level", () => {
+  const m = duel(),
+    a = m.hero;
+  a.level = 20;
+  a.pending = 17;
+  m.offer();
+  for (let i = 4; i <= 20; i++) {
+    if (i % 5 === 0) assert.ok(a.choices.some((u) => u.tier >= 2));
+    if (i % 10 === 0) assert.ok(a.choices.every((u) => u.tier >= 3));
+    if (i < 20) assert.ok(a.choices.every((u) => u.tier < 4));
+    assert.equal(a.reroll, i === 4 || i % 5 === 0 ? 1 : 0);
+    m.revise(a, -1);
+    const version = a.version;
+    m.revise(a, -1);
+    assert.equal(a.version, version);
+    assert.equal(a.pending, 21 - i);
+    m.choose(0);
+  }
+});
+test("Exile affects only disruptive cards and replaces one card for this life", () => {
+  const m = duel(),
+    a = m.hero;
+  a.level = 11;
+  a.exile = 1;
+  a.pending = 1;
+  a.choices = [upgrades[10], upgrades[0], upgrades[1]];
+  m.revise(a, 1);
+  assert.equal(a.exile, 1);
+  m.revise(a, 0);
+  assert.equal(a.exile, 0);
+  assert.equal(a.choices[1], upgrades[0]);
+  assert.equal(a.choices[2], upgrades[1]);
+  assert.equal(new Set(a.choices).size, 3);
+  assert.ok(a.bans.includes("Орбита"));
+  for (let i = 0; i < 30; i++) {
+    m.draft(a);
+    assert.ok(!a.choices.includes(upgrades[10]));
+  }
+});
+test("Double kills heal once per pair inside the two second window", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  grant(a, "Второе дыхание");
+  a.max = 400;
+  a.hp = 40;
+  for (const time of [0, 2.1, 4, 4.2]) {
+    b.hp = 1;
+    m.time = time;
+    m.hit(b, a, 2);
+  }
+  assert.equal(a.hp, 40 + 24 + 100);
+});
+test("Dash produces orbit nova, healing, knockback and a temporary archer", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  for (const name of ["Нова", "Орбита", "Сатурн", "Перевязка", "Таран", "Теневой след"]) grant(a, name);
+  a.hp = 20;
+  b.x = a.x + 80;
+  for (let i = 0; i < 16; i++) m.move(a, 0.01, { ...idle, x: 1, dash: i === 0 });
+  assert.ok(a.hp > 20 && b.hp < b.max && a.shadowPos);
+  assert.equal(m.shots.length, 12);
+  assert.ok(m.shots.every((s) => s.spin?.laps === 1));
+  m.time = 4;
+  m.companions(0.01);
+  assert.equal(a.shadowPos, null);
+});
+test("All combination recipes need both ingredients, mythics require level 20", () => {
+  const m = duel();
+  const pairs = upgrades.filter((u) => u.needs?.length === 2);
+  assert.equal(pairs.length, 9);
+  for (const u of pairs) {
+    const a = duel().hero;
+    grant(a, u.needs[0]);
+    assert.ok(!u[6](a));
+    grant(a, u.needs[1]);
+    assert.ok(u[6](a));
+  }
+  const mythics = upgrades.filter((u) => u.tier === 4);
+  assert.equal(mythics.length, 4);
+  assert.ok(mythics.every((u) => !u[6](m.hero)));
+  m.hero.level = 20;
+  assert.ok(mythics.every((u) => u[6](m.hero)));
+});
+test("Bots learn real cards, use on-hit effects, and at most two target the same player", () => {
+  const m = new Match("test", () => {}),
+    a = m.hero;
+  a.level = 20;
+  m.director(0.1);
+  const bots = m.list.filter((v) => v.id && !v.dragon);
+  for (const b of bots) {
+    assert.ok(b.level >= 16);
+    assert.equal(
+      Object.values(b.skills).reduce((x, y) => x + y, 0),
+      b.level - 1,
+    );
+    b.x = a.x + 160;
+    b.y = a.y;
+    b.brain = 0;
+    b.enemy = null;
+    b.immune = 0;
+  }
+  m.list = [a, ...bots.slice(0, 3)];
+  bots[1].x = a.x - 160;
+  bots[2].x = a.x;
+  bots[2].y = a.y + 160;
+  for (const b of bots.slice(0, 3)) m.bot(b, 0.01);
+  assert.equal(bots.filter((b) => b.enemy === a).length, 2);
+  const b = bots[0];
+  Object.assign(b, { split: 1, blast: 0, bust: false });
+  m.proc({ owner: b, dx: 1, dy: 0, power: 1 }, a);
+  assert.ok(m.shots.some((s) => s.secondary && s.owner === b));
+});
+test("Checkpoints and online progression keep trajectories, draft and exile state", () => {
+  const api = vm.runInNewContext(
+    simulation +
+      "\n" +
+      fs.readFileSync(path.join(__dirname, "progress.js"), "utf8") +
+      "\n({Match,checkpoint,restoreCheckpoint,playerProgress,restorePlayer})",
+  );
+  const m = new api.Match("test", () => {}),
+    a = m.hero;
+  grant(a, "Орбита", 5);
+  grant(a, "Молния");
+  grant(a, "Тесла");
+  Object.assign(a, { level: 11, pending: 1, bans: ["Вихрь"], reroll: 0, exile: 0 });
+  m.offer();
+  m.shoot(a);
+  m.zone(a, a, "void", 90, 1);
+  const w = api.restoreCheckpoint(JSON.parse(JSON.stringify(api.checkpoint(m))), 0, () => {});
+  assert.equal(w.shots[0].spin.laps, 5);
+  assert.equal(w.shots[0].owner, w.hero);
+  assert.equal(w.zones[0].source, w.hero);
+  w.tick(0.01, idle);
+  const b = m.replaceSlot(1, true, "guest");
+  api.restorePlayer(b, api.playerProgress(a));
+  assert.equal(b.orbit, 5);
+  assert.equal(b.tesla, 1);
+  assert.equal(b.bans[0], "Вихрь");
+  assert.equal(b.reroll, 0);
+  assert.equal(b.choices.length, 3);
 });

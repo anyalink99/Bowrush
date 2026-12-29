@@ -27,20 +27,31 @@ function save() {
 }
 $("#nickname").value = stats.name;
 $("#best").textContent = stats.best;
-for (let i = 0; i < 24; i++) {
-  const bit = document.createElement("span");
-  if (i < 5) bit.className = "leaf";
-  bit.style.cssText =
-    "top:" +
-    rand(0, 89) +
-    "%;left:" +
-    rand(15, 120) +
-    "%;animation-duration:" +
-    rand(6, 14) +
-    "s;animation-delay:-" +
-    rand(0, 14) +
-    "s";
-  $("#wind").append(bit);
+for (const [x, y, w, h] of [
+  [-3, 16, 19, 10],
+  [13, 26, 3, 7],
+  [86, 76, 19, 11],
+  [68, -5, 5, 12],
+  [-4, 83, 10, 7],
+  [93, 24, 12, 7],
+]) {
+  const block = document.createElement("i");
+  block.style.cssText = "left:" + x + "%;top:" + y + "%;width:" + w + "%;height:" + h + "%";
+  $("#yard").append(block);
+}
+for (const [x, y] of [
+  [8, 55],
+  [17, 69],
+  [21, 66],
+  [27, 19],
+  [79, 31],
+  [86, 52],
+  [72, 83],
+  [13, 93],
+]) {
+  const gem = document.createElement("b");
+  gem.style.cssText = "left:" + x + "%;top:" + y + "%";
+  $("#yard").append(gem);
 }
 
 // Decode local PCM once. Short cooldowns prevent stacked effects from clipping.
@@ -150,18 +161,19 @@ function dialog(mode, heading, body, close = true) {
   panel.scrollTop = 0;
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
-let mode="online";
-let lastSaved=0;
-function gameSound(key,n,slot){
-  if(!slot)sound(key,n);
-  else if(link?.host)for(const peer of link.peers.values())
-    if(peer.slot===slot&&peer.sounds.length<10)peer.sounds.push([key,n]);
+let mode = "online";
+let lastSaved = 0;
+function gameSound(key, n, slot) {
+  if (slot === (match?.hero.slot ?? 0)) sound(key, n);
+  else if (link?.host)
+    for (const peer of link.peers.values())
+      if (peer.slot === slot && peer.sounds.length < 10) peer.sounds.push([key, n]);
 }
-function saveRun(){
-  if(!match)return;
-  if(mode==="online" && link && !link.host && !link.hadRemoteFrame)return;
-  if(mode==="solo" && !match.over && match.hero.hp>0)writeProgress("solo",checkpoint(match));
-  if(mode==="online")writeProgress("online",playerProgress(match.hero));
+function saveRun() {
+  if (!match) return;
+  if (mode === "online" && link && !link.host && !link.hadRemoteFrame) return;
+  if (mode === "solo" && !match.over && match.hero.hp > 0) writeProgress("solo", checkpoint(match));
+  if (mode === "online") writeProgress("online", playerProgress(match.hero));
 }
 function home() {
   saveRun();
@@ -185,14 +197,18 @@ function start() {
   save();
   pointer = null;
   tray.hidden = true;
-  const saved=readProgress("solo");
-  try {match=saved?restoreCheckpoint(saved,0,gameSound):new Match(stats.name||"Лучник",gameSound);}
-  catch {match=new Match(stats.name||"Лучник",gameSound);}
-  match.network=false;
+  const saved = readProgress("solo");
+  try {
+    match = saved ? restoreCheckpoint(saved, 0, gameSound) : new Match(stats.name || "Лучник", gameSound);
+  } catch {
+    match = new Match(stats.name || "Лучник", gameSound);
+  }
+  match.network = false;
   showMatch();
 }
-function showMatch(){
-  $("#networkBadge").hidden=mode!=="online";
+function showMatch() {
+  $("#networkBadge").hidden = false;
+  if (mode === "solo") $("#networkBadge").textContent = "Соло";
   if (!terrainReady) {
     makeTerrain();
     terrainReady = true;
@@ -206,6 +222,44 @@ function showMatch(){
   resume();
 }
 let terrainReady = false;
+function applyTheme() {
+  classic = stats.theme === "classic";
+  ink = classic ? "#192844" : "#303838";
+  $("#sandStyle").media = classic ? "not all" : "all";
+  $("#classicStyle").media = classic ? "all" : "not all";
+  $("#logo").src = classic ? "assets/bowrush.svg" : "assets/archer.svg";
+  document.querySelector('meta[name="theme-color"]').content = classic ? "#178be7" : "#e6dfce";
+  document.querySelectorAll(".themeSwitch").forEach((button) => {
+    button.textContent = "Тема · " + (classic ? "Классика" : "Песчаный двор") + "  ⇄";
+    button.onclick = () => {
+      stats.theme = classic ? "sand" : "classic";
+      save();
+      applyTheme();
+    };
+  });
+  terrainReady = false;
+  if (match) {
+    makeTerrain();
+    terrainReady = true;
+  }
+}
+for (let i = 0; i < 24; i++) {
+  const bit = document.createElement("span");
+  if (i < 5) bit.className = "leaf";
+  bit.style.cssText =
+    "top:" +
+    rand(0, 89) +
+    "%;left:" +
+    rand(15, 120) +
+    "%;animation-duration:" +
+    rand(6, 14) +
+    "s;animation-delay:-" +
+    rand(0, 14) +
+    "s";
+  $("#wind").append(bit);
+}
+
+applyTheme();
 if ("requestIdleCallback" in window) {
   requestIdleCallback(() => {
     if (terrainReady) return;
@@ -215,19 +269,29 @@ if ("requestIdleCallback" in window) {
 }
 $("#start").onsubmit = (e) => {
   e.preventDefault();
-  if(mode==="online"){
-    stats.name=$("#nickname").value.trim();save();
-    match=null;
-    dialog("room","Поиск арены",'<p id="networkStatus">Подключение…</p><button id="cancel" class="blue">Отмена</button>');
-    $("#cancel").onclick=home;
+  if (mode === "online") {
+    stats.name = $("#nickname").value.trim();
+    save();
+    match = null;
+    dialog(
+      "room",
+      "Поиск арены",
+      '<p id="networkStatus">Подключение…</p><button id="cancel" class="blue">Отмена</button>',
+    );
+    $("#cancel").onclick = home;
     publicPlay();
   } else start();
 };
-$("#room").onclick=()=>{
-  mode=mode==="online"?"solo":"online";
-  $("#modeLabel").textContent=mode==="online"?"ОНЛАЙН":"СОЛО";
-  $("#room span").textContent=mode==="online"?"Переключить на соло":"Переключить на онлайн";
-};
+for (const [id, value] of [
+  ["#online", "online"],
+  ["#room", "solo"],
+]) {
+  $(id).onclick = () => {
+    mode = value;
+    $("#online").setAttribute("aria-pressed", mode === "online");
+    $("#room").setAttribute("aria-pressed", mode === "solo");
+  };
+}
 function row(key, value) {
   const div = document.createElement("div");
   div.className = "line";
@@ -263,7 +327,7 @@ $("#help").onclick = () => {
           row("Рывок", "Пробел") +
           row("Усиления", "1 • 2 • 3") +
           row("Пауза", "Esc")) +
-      '<p>Лава обжигает. Ищи мосты и уклоняйся от огненных кругов. За драконов дают много опыта. С 15-го уровня они охотятся за тобой по всей карте.</p><button id="ok" class="blue">Понятно</button>',
+      '<p>Рывок проходит сквозь стены и лаву. Драконы дают опыт и с 15-го уровня охотятся за тобой.</p><p>Переброс обновляется каждые 5 уровней, изгнание — каждые 10. Изгнание убирает карту из колоды до конца жизни.</p><p>Совмещай навыки для эволюций. С 20-го уровня доступны мифические карты со штрафами.</p><button id="ok" class="blue">Понятно</button>',
   );
   $("#ok").onclick = home;
 };
@@ -273,9 +337,7 @@ function pause() {
   dialog(
     "pause",
     link ? "Онлайн" : "Пауза",
-    (link
-      ? '<p>Бой продолжается</p><div class="line">Код комнаты <b id="invite">' + link.code + "</b></div>"
-      : "") +
+    (link ? "<p>Бой продолжается · Игроков " + match.list.filter((a) => !a.id).length + " / 14</p>" : "") +
       row("Счёт / смерти", match.hero.kills + " / " + match.hero.deaths) +
       row("Драконов", match.hero.dragons) +
       row("Уровень", match.hero.level) +
@@ -284,10 +346,19 @@ function pause() {
         .map(([skill, count]) => "<span>" + skill + (count > 1 ? " ×" + count : "") + "</span>")
         .join("") +
       "</div>" +
+      "<details><summary>Как открыть эволюции</summary>" +
+      upgrades
+        .filter((u) => u.evolution)
+        .map((u) => row(u[0], u.needs.length === 1 ? "Орбита V" : u.needs.join(" + ")))
+        .join("") +
+      "</details>" +
+      '<button class="themeSwitch" id="pauseTheme"></button>' +
       '<div class="volume"><button id="mute" aria-label="Переключить звук"><svg><use href="#sound"/></svg></button><input id="volume" aria-label="Громкость" type="range" min="0" max="100"><output id="percent"></output></div>' +
       '<button class="gold" id="go">Продолжить</button><button class="blue" id="exit">В меню</button>',
   );
-  if (link?.host) $("#exit").textContent = "Закрыть комнату";
+
+  $("#pauseTheme").textContent = $("#theme").textContent;
+  $("#pauseTheme").onclick = $("#theme").onclick;
   $("#go").onclick = resume;
   $("#exit").onclick = home;
   $("#mute").onclick = toggleAudio;
@@ -330,6 +401,13 @@ function choose(i) {
   sound("tap");
   syncTray();
 }
+function revise(i) {
+  if (state !== "play" || performance.now() - choosingAt < 140) return;
+  if (link && !link.host) sendNet({ revise: i, version: link.version });
+  else match.revise(match.hero, i);
+  syncTray();
+}
+$("#reroll").onclick = () => revise(-1);
 function syncTray() {
   if (!match.choices.length || match.hero.hp <= 0) {
     tray.hidden = true;
@@ -337,38 +415,47 @@ function syncTray() {
   }
   tray.hidden = false;
   $("#badge").textContent =
-    "УРОВЕНЬ " + match.hero.level + (match.pending > 1 ? "  •  ВЫБОР ×" + match.pending : "");
+    "УРОВЕНЬ " +
+    (match.hero.level - match.pending + 1) +
+    (match.pending > 1 ? "  •  ВЫБОР ×" + match.pending : "");
+  $("#reroll").hidden = !match.hero.reroll;
   if (shownChoices === match.choices) return;
   shownChoices = match.choices;
   choosingAt = performance.now();
   $("#choices").innerHTML = match.choices
     .map(([name, desc, , color, d], i) => {
       const rank = (match.hero.skills[name] || 0) + 1;
-      const rarity = tiers[match.choices[i].tier];
-      return (
-        '<button class="pick" style="--accent:' +
-        rarity.color +
-        '"><kbd>' +
-        (i + 1) +
-        '</kbd><svg viewBox="-12 -4 72 72"><circle cx="24" cy="32" r="34" fill="' +
-        color +
-        '" stroke-width="3"/><path d="' +
-        d +
-        '" stroke="#ffffff" stroke-width="4" fill="none"/></svg><span><small>' +
-        rarity.name +
-        "</small><strong>" +
-        name +
-        (rank > 1 ? " " + rank : "") +
-        "</strong>" +
-        desc +
-        "</span></button>"
-      );
+      const u = match.choices[i],
+        rarity = tiers[u.tier];
+      const exile = match.hero.exile && disruptive.has(name);
+      const label = u.evolution ? "Эволюция" : rarity.name;
+      if (name === "Орбита")
+        desc = rank + " " + (rank === 1 ? "оборот" : rank === 5 ? "оборотов" : "оборота") + " вокруг тебя";
+      if (name === "Живучесть")
+        desc =
+          "+" +
+          Math.round(
+            40 *
+              healthFactor({
+                giant: match.hero.skills["Гигантизм"],
+                glass: match.hero.skills["Стеклянная пушка"],
+                colossus: match.hero.skills["Колосс"],
+              }),
+          ) +
+          " здоровья и лечение";
+      if (u.evolution && rank > 1) desc += " · Сила ×" + (1 + 0.25 * Math.log2(rank)).toFixed(2);
+      return `<div class="card" data-tier="${u.tier}">
+        <button class="pick"><kbd>${i + 1}</kbd>
+        <svg viewBox="-10 -4 68 72"><path d="${d}" stroke-width="4" fill="none"/></svg>
+        <span><small>${label}</small><strong>${name}${rank > 1 ? " " + rank : ""}</strong>${desc}</span></button>
+        ${exile ? '<button class="exile" data-i="' + i + '">Изгнать</button>' : ""}</div>`;
     })
     .join("");
-  tray.querySelectorAll("button").forEach((el, i) => (el.onclick = () => choose(i)));
+  tray.querySelectorAll(".exile").forEach((el) => (el.onclick = () => revise(+el.dataset.i)));
+  tray.querySelectorAll(".pick").forEach((el, i) => (el.onclick = () => choose(i)));
 }
 function end() {
-  if(mode==="solo")writeProgress("solo",null);
+  if (mode === "solo") writeProgress("solo", null);
   stopLink();
   const score = match.hero.kills,
     record = score > stats.best;
@@ -500,7 +587,10 @@ function update(now) {
 }
 function frame(now) {
   update(now);
-  if(match && now-lastSaved>3000){saveRun();lastSaved=now;}
+  if (match && now - lastSaved > 3000) {
+    saveRun();
+    lastSaved = now;
+  }
   requestAnimationFrame(frame);
 }
 setInterval(() => {
