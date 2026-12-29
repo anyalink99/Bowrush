@@ -16,6 +16,7 @@ function turnBow(a, desired, dt) {
   a.aim = angleDelta(0, a.aim + step);
   return Math.abs(delta - step);
 }
+const huntRate = 0.7; // Keep 70% of the original waves per minute.
 const upgrades = [
   [
     "Залп",
@@ -712,6 +713,7 @@ class Match {
       shake: 0,
 
       input: idleInput(),
+      huntTimer: 3 / huntRate,
       deaths: 0,
       dragons: 0,
       evade: 0,
@@ -1717,7 +1719,7 @@ class Match {
     if (d.id === CAPACITY + 1 && d.shotsFired % 3 === 0) {
       for (let j = 0; j < 10; j++) this.launch(d, d, d.aim + (j * TAU) / 10, 0.76);
     }
-    // A single, stationary warning near the nest. No long-range ground strikes.
+    // Keep the local warning separate from global hunts.
     if (
       (stage || rage) &&
       d.shotsFired % 3 === 0 &&
@@ -1749,6 +1751,26 @@ class Match {
           }
           this.scaleOpponent(a);
         }
+    }
+    for (const p of this.list) {
+      if (p.id || p.hp <= 0 || p.level < 15) continue;
+      // Saves made while global hunts were disabled have no timer.
+      p.huntTimer ??= 3 / huntRate;
+      if ((p.huntTimer -= dt) > 0) continue;
+      const d = this.list.filter((a) => a.dragon && a.hp > 0).sort((a, b) => dist(a, p) - dist(b, p))[0];
+      if (!d) continue;
+      p.huntTimer = Math.max(4, 10 - (p.level - 15) * 0.25) / huntRate;
+      const n = p.level >= 24 ? 5 : 3;
+      for (let i = 0; i < n; i++) {
+        const t = (TAU * (i - 1)) / (n - 1) + this.time;
+        this.warning(
+          d,
+          { x: p.x + (i ? 135 * Math.cos(t) : 0), y: p.y + (i ? 135 * Math.sin(t) : 0) },
+          88,
+          35 + p.level * 1.55,
+          1.22 + i * 0.14,
+        );
+      }
     }
   }
   train(a, level) {

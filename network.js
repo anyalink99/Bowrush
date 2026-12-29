@@ -342,7 +342,7 @@ function receiveNetwork(session, id, data) {
 }
 // Compact actor rows exclude enemy references and other simulation-only fields.
 const fields =
-  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime".split(
+  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime huntTimer".split(
     " ",
   );
 const roundCoord = (v) => Math.round(v * 10) / 10;

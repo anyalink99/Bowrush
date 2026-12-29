@@ -348,7 +348,7 @@ test("Dragons hold position, fire, reward XP and return at their nest", () => {
   assert.deepEqual([d.x, d.y], [x, y]);
   assert.equal(d.max, d.hp);
 });
-test("High levels keep elite bots but ground attacks stay local and avoidable", () => {
+test("Local dragon warnings remain avoidable and require proximity", () => {
   const m = new Match("Тест", () => {}),
     h = m.hero,
     b = m.list[4],
@@ -374,6 +374,39 @@ test("High levels keep elite bots but ground attacks stay local and avoidable", 
   h.x += 90;
   m.updateHazards(0.2);
   assert.equal(h.hp, h.max);
+});
+test("Global hunts retain their size and damage at 70% of the original frequency", () => {
+  for (const [level, count, interval] of [
+    [15, 3, 10],
+    [24, 5, 7.75],
+    [40, 5, 4],
+  ]) {
+    const m = new Match("Тест", () => {}),
+      h = m.hero;
+    m.balanceTime = 1000;
+    h.level = 14;
+    m.director(60);
+    assert.equal(m.hazards.length, 0);
+    h.level = level;
+    delete h.huntTimer;
+    m.director(3 / 0.7 - 0.01);
+    assert.equal(m.hazards.length, 0);
+    m.director(0.02);
+    assert.equal(m.hazards.length, count);
+    assert.equal(m.hazards[0].x, h.x);
+    assert.equal(m.hazards[0].y, h.y);
+    assert.ok(m.hazards.every((z) => z.r === 88 && z.damage === 35 + level * 1.55));
+    assert.ok(Math.abs(h.huntTimer - interval / 0.7) < 1e-8);
+    m.hazards = [];
+    m.director(interval / 0.7 - 0.01);
+    assert.equal(m.hazards.length, 0);
+    m.director(0.02);
+    assert.equal(m.hazards.length, count);
+    for (const a of m.list) if (a.dragon) a.hp = 0;
+    m.hazards = [];
+    m.director(60);
+    assert.equal(m.hazards.length, 0);
+  }
 });
 test("A single arrow can trigger a chain, an explosion and a shockwave on orbit", () => {
   const m = duel(),

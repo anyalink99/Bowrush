@@ -465,6 +465,15 @@ function draw(m, sticks) {
     title("Возрождение через " + Math.ceil(m.hero.respawn) + " с", vw / 2, vh / 2 - 17, 21, "#ffe56a");
     title("Тебя сразил " + m.hero.finisher, vw / 2, vh / 2 + 19, 16);
   }
+  if (
+    m.hero.hp > 0 &&
+    m.hero.level >= 15 &&
+    Number.isFinite(m.hero.huntTimer) &&
+    m.list.some((a) => a.dragon && a.hp > 0)
+  ) {
+    const timer = Math.max(0, Math.ceil(m.hero.huntTimer));
+    title("ОХОТА ДРАКОНОВ  ·  " + timer + " с", vw / 2, 135, 14, timer < 3 ? "#ff7258" : "#ffd170");
+  }
   if (m.combo >= 2) {
     c.save();
     c.globalAlpha = Math.min(1, m.comboTime * 3);
