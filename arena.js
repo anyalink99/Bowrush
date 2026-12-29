@@ -477,7 +477,7 @@ function resizeHealth(a, factor) {
   a.hp = a.max * hp;
 }
 function addCard(name, desc, tier, key, icon, cap = 1, needs = null) {
-  const evolution = Array.isArray(needs);
+  const evolution = !!needs && typeof needs === "object";
   const card = [
     name,
     desc,
@@ -489,11 +489,15 @@ function addCard(name, desc, tier, key, icon, cap = 1, needs = null) {
       a[key] = (a[key] || 0) + 1;
       if (old !== healthFactor(a)) resizeHealth(a, healthFactor(a) / old);
     },
-    evolution
-      ? (a) => needs.every((n) => rankOf(a, n) >= (n === "Орбита" && needs.length === 1 ? 5 : 1))
-      : needs,
+    evolution ? (a) => Object.entries(needs).every(([n, min]) => rankOf(a, n) >= min) : needs,
   ];
-  Object.assign(card, { tier, evolution, needs: evolution ? needs : [] });
+  Object.assign(card, {
+    tier,
+    key,
+    evolution,
+    requirements: evolution ? needs : {},
+    needs: evolution ? Object.keys(needs) : [],
+  });
   upgrades.push(card);
 }
 addCard("Чёрная дыра", "Каждый 5-й залп стягивает врагов", 2, "hole", 23);
@@ -510,23 +514,33 @@ addCard("Второе дыхание", "Два убийства за 2 с леч
 addCard("Передышка", "После 4 с без урона лечись на 2% HP в секунду", 1, "restHeal", 8, 3);
 addCard("Перевязка", "Рывок при HP ниже 40% лечит на 15% раз в 8 с", 2, "dashHeal", 35);
 addCard("Жатва", "Каждое убийство лечит на 6% HP", 2, "harvest", 19, 2);
-addCard("Спираль", "Радиус растёт с каждым кругом", 3, "spiral", 10, 1, ["Орбита"]);
-addCard("Затмение", "После орбиты стрела летит в цель", 3, "eclipse", 13, 1, ["Орбита"]);
-addCard("Двойная орбита", "Каждый второй залп вращается обратно", 3, "counter", 22, 1, ["Орбита"]);
-addCard("Центробежная сила", "+25% урона за пройденный круг", 3, "centrifuge", 10, 1, ["Орбита"]);
-addCard("Перехват", "Орбита сбивает стрелы раз в 0,6 с", 3, "intercept", 20, 1, ["Орбита"]);
-addCard("Тесла", "Молния между стрелами орбиты", 3, "tesla", 11, 1, ["Орбита", "Молния"]);
-addCard("Солнечное кольцо", "Орбита оставляет огненный след", 3, "solar", 1, 1, [
-  "Орбита",
-  "Огненная стрела",
-]);
-addCard("Циркулярка", "На обратном пути урон удваивается", 3, "saw", 22, 1, ["Бумеранг", "Пробитие"]);
-addCard("Хрусталь", "Из замедленных врагов летят осколки", 3, "crystal", 5, 1, ["Ледяной удар", "Шрапнель"]);
-addCard("Чумная воронка", "Вихрь отравляет притянутых врагов", 3, "plague", 7, 1, ["Ядовитый лук", "Вихрь"]);
-addCard("Бильярд", "Отскок направляет стрелу в цель", 3, "bank", 2, 1, ["Рикошет", "Наведение"]);
-addCard("Кровавый щит", "Лишнее лечение даёт щит до 25% HP", 3, "bloodShield", 8, 1, ["Вампиризм", "Барьер"]);
-addCard("Зеркало", "Фантом повторяет твои залпы", 3, "mirror", 18, 1, ["Фантом", "Дуплет"]);
-addCard("Сатурн", "Стрелы новы остаются на орбите", 3, "saturn", 16, 1, ["Нова", "Орбита"]);
+addCard("Спираль", "Радиус растёт с каждым кругом", 3, "spiral", 10, 1, { Орбита: 5 });
+addCard("Затмение", "После орбиты стрела летит в цель", 3, "eclipse", 13, 1, { Орбита: 5 });
+addCard("Двойная орбита", "Каждый второй залп вращается обратно", 3, "counter", 22, 1, { Орбита: 5 });
+addCard("Центробежная сила", "+25% урона за пройденный круг", 3, "centrifuge", 10, 1, { Орбита: 5 });
+addCard("Перехват", "Орбита сбивает стрелы раз в 0,6 с", 3, "intercept", 20, 1, { Орбита: 5 });
+addCard("Тесла", "Молния между стрелами орбиты", 3, "tesla", 11, 1, { Орбита: 3, Молния: 2 });
+addCard("Солнечное кольцо", "Орбита оставляет огненный след", 3, "solar", 1, 1, {
+  Орбита: 3,
+  "Огненная стрела": 1,
+  Инферно: 1,
+});
+addCard("Циркулярка", "На обратном пути урон удваивается", 3, "saw", 22, 1, { Бумеранг: 1, Пробитие: 3 });
+addCard("Хрусталь", "Из замедленных врагов летят осколки", 3, "crystal", 5, 1, {
+  "Ледяной удар": 1,
+  Шрапнель: 2,
+});
+addCard("Чумная воронка", "Вихрь отравляет притянутых врагов", 3, "plague", 7, 1, {
+  "Ядовитый лук": 1,
+  Вихрь: 2,
+});
+addCard("Бильярд", "Отскок направляет стрелу в цель", 3, "bank", 2, 1, { Рикошет: 2, Наведение: 2 });
+addCard("Кровавый щит", "Лишнее лечение даёт щит до 25% HP", 3, "bloodShield", 8, 1, {
+  Вампиризм: 2,
+  Барьер: 2,
+});
+addCard("Зеркало", "Фантом повторяет твои залпы", 3, "mirror", 18, 1, { Фантом: 1, Дуплет: 1 });
+addCard("Сатурн", "Стрелы новы остаются на орбите", 3, "saturn", 16, 1, { Нова: 2, Орбита: 3 });
 const myth = (a) => a.level >= 20;
 addCard("Стеклянная пушка", "Урон ×2,5, максимум HP −60%", 4, "glass", 17, 1, myth);
 addCard("Пулемёт", "Скорострельность ×3, урон вдвое ниже", 4, "machine", 3, 1, myth);
@@ -539,11 +553,41 @@ addCard("Источник", "Раз в 8 с восстанови 10% здоро�
 addCard("Боевая аптечка", "Сердца дополнительно лечат на 12% HP", 3, "medkit", 6, Infinity);
 addCard("Уклонение", "Рывок уничтожает стрелы рядом", 3, "purge", 9, Infinity);
 addCard("Ответный огонь", "Получив удар, выпусти 6 стрел раз в 4 с", 3, "retaliate", 16, Infinity);
+const evolutionCards = upgrades.filter((u) => u.evolution);
+const exileKeys = {
+  Орбита: "orbit",
+  Бумеранг: "returning",
+  Наведение: "seek",
+  Вихрь: "vortex",
+  Гравитация: "gravity",
+};
+function syncEvolutions(a) {
+  for (const u of evolutionCards) a[u.key] = u[6](a) ? rankOf(a, u[0]) : 0;
+  if (!a.bloodShield) a.blood = 0;
+  a.gravity = !!(a.orbit && rankOf(a, "Гравитация"));
+}
+function isExile(a, u) {
+  return a.pending > 0 && (a.level - a.pending + 1) % 7 === 0 && disruptive.has(u[0]) && rankOf(a, u[0]) > 0;
+}
+function canReroll(a) {
+  return (
+    a.reroll &&
+    (a.choices.some((u) => !isExile(a, u)) || upgrades.some((u) => isExile(a, u) && !a.choices.includes(u)))
+  );
+}
+function validDraft(a, cards) {
+  return (
+    cards.length === 3 &&
+    new Set(cards).size === 3 &&
+    cards.every((u) => u && (isExile(a, u) || (rankOf(a, u[0]) < u[2] && (!u[6] || u[6](a))))) &&
+    cards.filter((u) => isExile(a, u)).length === Math.min(3, upgrades.filter((u) => isExile(a, u)).length)
+  );
+}
 const partners = new Map();
 for (const u of upgrades)
-  if (u.needs?.length === 2)
+  if (u.needs?.length >= 2)
     for (const name of u.needs)
-      partners.set(name, [...(partners.get(name) || []), u.needs.find((n) => n !== name)]);
+      partners.set(name, [...(partners.get(name) || []), ...u.needs.filter((n) => n !== name)]);
 function rollUpgrade(pool, a) {
   const weight = (u) => {
     const n = rankOf(a, u[0]);
@@ -745,9 +789,9 @@ class Match {
       heat: 9,
       satellitePower: 1,
       orbit: 0,
-      bans: [],
+      chargedAt: 1,
       reroll: 1,
-      exile: 0,
+
       blood: 0,
       chain: 0,
       blast: 0,
@@ -905,26 +949,33 @@ class Match {
     }
     if (!a.pending || a.choices.length) return;
     const level = a.level - a.pending + 1;
-    if (level % 5 === 0) a.reroll = 1;
-    if (level % 10 === 0) a.exile = 1;
+    if (level > a.chargedAt) {
+      if (level % 5 === 0) a.reroll = 1;
+
+      a.chargedAt = level;
+    }
     this.draft(a);
   }
   draft(a, skip = []) {
     const level = a.level - a.pending + 1;
-    const available = upgrades.filter(
-      (u) =>
-        rankOf(a, u[0]) < u[2] &&
-        (!u[6] || u[6](a)) &&
-        !a.bans.includes(u[0]) &&
-        (u.tier !== 4 || level >= 20),
-    );
+    const removals = level % 7 === 0 ? upgrades.filter((u) => isExile(a, u)) : [];
     const cards = [];
+    while (removals.length && cards.length < 3) {
+      const fresh = removals.filter((u) => !skip.includes(u));
+      const card = pick(fresh.length ? fresh : removals);
+      cards.push(card);
+      removals.splice(removals.indexOf(card), 1);
+    }
+    const firstUpgrade = cards.length;
+    const available = upgrades.filter(
+      (u) => !isExile(a, u) && rankOf(a, u[0]) < u[2] && (!u[6] || u[6](a)) && (u.tier !== 4 || level >= 20),
+    );
     while (cards.length < 3) {
-      const min = level % 10 === 0 ? 3 : !cards.length && level % 5 === 0 ? 2 : 0;
+      const min = level % 10 === 0 ? 3 : cards.length === firstUpgrade && level % 5 === 0 ? 2 : 0;
       let pool = available.filter((u) => u.tier >= min);
       if (!pool.length) pool = available;
       if (
-        !cards.length &&
+        cards.length === firstUpgrade &&
         level % 10 === 0 &&
         pool.some((u) => u.evolution && !rankOf(a, u[0]) && !skip.includes(u))
       )
@@ -941,26 +992,34 @@ class Match {
   }
   revise(a, i) {
     if (!a.choices.length || a.hp <= 0) return;
-    if (i === -1 && a.reroll) {
+    if (i === -1 && canReroll(a)) {
       a.reroll = 0;
       this.draft(a, a.choices);
-    } else if (a.exile && disruptive.has(a.choices[i]?.[0])) {
-      a.exile = 0;
-      a.bans.push(a.choices[i][0]);
-      const old = a.choices.slice();
-      this.draft(a, old);
-      const replacement =
-        a.choices.find((u) => !old.includes(u) && u.tier >= old[i].tier) ||
-        a.choices.find((u) => !old.includes(u));
-      old[i] = replacement;
-      a.choices = old;
+    }
+  }
+  removeSkill(a, card) {
+    const name = card[0];
+    const old = healthFactor(a);
+    delete a.skills[name];
+    a[card.key || exileKeys[name]] = 0;
+    if (old !== healthFactor(a)) resizeHealth(a, healthFactor(a) / old);
+
+    if (name === "Орбита") this.shots = this.shots.filter((s) => s.owner !== a || !s.spin);
+    if (name === "Чёрная дыра") {
+      this.zones = this.zones.filter((z) => z.source !== a || z.type !== "void");
+      for (const s of this.shots) if (s.owner === a) s.hole = false;
     }
   }
   choose(i, a = this.hero) {
     const u = a.choices[i];
-    if (!u || a.hp <= 0) return;
-    a.skills[u[0]] = rankOf(a, u[0]) + 1;
-    u[5](a);
+    if (!u || a.hp <= 0 || !a.pending) return;
+    if (isExile(a, u)) this.removeSkill(a, u);
+    else {
+      if (rankOf(a, u[0]) >= u[2] || (u[6] && !u[6](a))) return;
+      a.skills[u[0]] = rankOf(a, u[0]) + 1;
+      u[5](a);
+    }
+    syncEvolutions(a);
     a.version++;
     a.pending--;
     a.choices = [];
@@ -1774,12 +1833,13 @@ class Match {
     }
   }
   train(a, level) {
-    // Each bot has a preferred pair, but must actually draft its ingredients.
-    const pairs = upgrades.filter((u) => u.needs?.length === 2);
+    // Each bot works toward the required ranks for its preferred evolution.
+    const pairs = upgrades.filter((u) => u.needs?.length >= 2);
     const plan = pairs[Math.max(0, a.id - 1) % pairs.length];
     const score = (u) => {
+      if (isExile(a, u)) return plan.needs.includes(u[0]) ? -100 : -20;
       if (u === plan) return 100;
-      if (plan.needs.includes(u[0]) && !rankOf(a, u[0])) return 90;
+      if (rankOf(a, u[0]) < plan.requirements[u[0]]) return 90;
       if (u.evolution) return 75;
       if (u.tier === 4) return 63;
       if (["Жаростойкость", "Охота на драконов", "Чешуя"].includes(u[0])) return -5;
@@ -2135,7 +2195,7 @@ class Match {
           if (heart) this.heal(a, 32 + a.max * 0.12 * mastery(a, "medkit"));
           else this.earn(a, 1);
           this.burst(d, heart ? "#ff7584" : "#8affff", 5);
-          if (!a.id) this.cue(a, "gem");
+          if (!a.id) this.cue(a, heart ? "gem" : "crystal");
         } else if (!a.id && r < 88 && clearShot(a, d)) {
           d.x += (a.x - d.x) * dt * 10;
           d.y += (a.y - d.y) * dt * 10;

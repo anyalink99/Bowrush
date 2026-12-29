@@ -65,6 +65,7 @@ const volumes = {
   level: 0.245,
   dash: 0.23,
   gem: 0.16,
+  crystal: 0.14,
   loss: 0.38,
 };
 const buffers = {},
@@ -89,7 +90,7 @@ function sound(which, combo = 0) {
   if (audioContext.state === "suspended") audioContext.resume().catch(() => {});
   const now = audioContext.currentTime;
   const group = which === "crit" ? "hit" : which;
-  if (now - played[group] < (group === "hit" ? 0.045 : 0.06)) return;
+  if (now - played[group] < (group === "hit" ? 0.045 : group === "crystal" ? 0.105 : 0.06)) return;
   played[group] = now;
   let key = which;
   if (which === "hit") {
@@ -208,6 +209,8 @@ function start() {
 }
 function showMatch() {
   $("#networkBadge").hidden = false;
+  finishSelection();
+  tray.hidden = true;
   if (mode === "solo") $("#networkBadge").textContent = "Соло";
   if (!terrainReady) {
     makeTerrain();
@@ -361,10 +364,33 @@ $("#help").onclick = () => {
           row("Рывок", "Пробел") +
           row("Усиления", "1 • 2 • 3") +
           row("Пауза", "Esc")) +
-      '<p>Рывок проходит сквозь стены и лаву. Драконы дают опыт. Выходи из красных кругов до взрыва. С 15-го уровня драконы атакуют по всей карте.</p><p>Переброс обновляется каждые 5 уровней, изгнание — каждые 10. Изгнание убирает карту из колоды до конца жизни.</p><p>Совмещай навыки для эволюций. С 20-го уровня доступны мифические карты со штрафами.</p><button id="ok" class="blue">Понятно</button>',
+      '<p>Рывок проходит сквозь стены и лаву. Драконы дают опыт. Выходи из красных кругов до взрыва. С 15-го уровня драконы атакуют по всей карте.</p><p>Переброс обновляется каждые 5 уровней. На уровнях 7, 14, 21 и далее можно вместо усиления снять все ранги неудобного навыка. Он сможет выпасть снова.</p><p>Совмещай навыки для эволюций. С 20-го уровня доступны мифические карты со штрафами.</p><button id="ok" class="blue">Понятно</button>',
   );
   $("#ok").onclick = home;
 };
+let buildVersion;
+function drawBuild(force = false) {
+  const a = match.hero;
+  const panel = $("#build");
+  const level = a.level - Math.max(0, a.pending - 1);
+  const signature = [a.version, a.hp > 0, level, a.reroll].join("/");
+  if (!panel || (!force && signature === buildVersion)) return;
+  buildVersion = signature;
+  panel.innerHTML = '<div class="skills"></div>';
+  const skills = panel.querySelector(".skills");
+  for (const u of upgrades) {
+    const name = u[0],
+      count = rankOf(a, name);
+    if (!count) continue;
+    const item = document.createElement("span");
+    const inactive =
+      (u.evolution && !u[6](a)) ||
+      (name === "Гравитация" && !a.skills["Орбита"]) ||
+      (name === "Спутники" && !a.skills["Орбита"] && !a.skills["Фантом"]);
+    item.textContent = name + (count > 1 ? " ×" + count : "") + (inactive ? " · неактивно" : "");
+    skills.append(item);
+  }
+}
 function pause() {
   if (state !== "play") return;
 
@@ -377,15 +403,18 @@ function pause() {
       row("Счёт / смерти", match.hero.kills + " / " + match.hero.deaths) +
       row("Драконов", match.hero.dragons) +
       row("Уровень", match.hero.level) +
-      '<div class="skills">' +
-      Object.entries(match.hero.skills)
-        .map(([skill, count]) => "<span>" + skill + (count > 1 ? " ×" + count : "") + "</span>")
-        .join("") +
-      "</div>" +
+      '<div id="build"></div>' +
       "<details><summary>Как открыть эволюции</summary><div class='recipes'>" +
       upgrades
         .filter((u) => u.evolution)
-        .map((u) => row(u[0], u.needs.length === 1 ? "Орбита V" : u.needs.join(" + ")))
+        .map((u) =>
+          row(
+            u[0],
+            u.needs
+              .map((name) => name + ["", "", " II", " III", " IV", " V"][u.requirements[name]])
+              .join(" + "),
+          ),
+        )
         .join("") +
       "</div></details>" +
       '<button class="themeSwitch" id="pauseTheme"></button>' +
@@ -411,6 +440,7 @@ function pause() {
       }
     };
   }
+  drawBuild(true);
   $("#pauseTheme").textContent = $("#theme").textContent;
   $("#pauseTheme").onclick = $("#theme").onclick;
   $("#go").onclick = resume;
@@ -444,9 +474,31 @@ shade.onclick = (e) => {
   if (e.target === shade && state !== "end") dismiss();
 };
 const tray = $("#tray");
-let shownChoices;
+let shownChoices, selection;
+function finishSelection() {
+  selection = null;
+  tray.classList.remove("picked");
+  tray.inert = false;
+  shownChoices = null;
+}
+function showSelection(i) {
+  const card = $("#choices").children[i];
+  if (!card) return;
+  selection = { match, until: performance.now() + 360 };
+  tray.inert = true;
+  card.classList.add("selected");
+  const exile = card.classList.contains("removal");
+  card.querySelector("small").textContent = exile ? "✓ Снято" : "✓ Взято";
+  if (exile) card.querySelector("strong").textContent = match.choices[i][0];
+  const text = card.querySelector("span");
+  text.lastChild.textContent = exile
+    ? "Все ранги сняты"
+    : "Ранг " + (rankOf(match.hero, match.choices[i][0]) + 1);
+  tray.classList.add("picked");
+}
 function choose(i) {
-  if (state !== "play" || !match.choices[i] || performance.now() - choosingAt < 140) return;
+  if (selection || state !== "play" || !match.choices[i] || performance.now() - choosingAt < 140) return;
+  showSelection(i);
   if (link && !link.host) {
     sendNet({ pick: i, version: link.version });
     sound("tap");
@@ -457,13 +509,17 @@ function choose(i) {
   syncTray();
 }
 function revise(i) {
-  if (state !== "play" || performance.now() - choosingAt < 140) return;
+  if (selection || state !== "play" || performance.now() - choosingAt < 140) return;
   if (link && !link.host) sendNet({ revise: i, version: link.version });
   else match.revise(match.hero, i);
   syncTray();
 }
 $("#reroll").onclick = () => revise(-1);
 function syncTray() {
+  if (selection) {
+    if (selection.match === match && performance.now() < selection.until && match.hero.hp > 0) return;
+    finishSelection();
+  }
   if (!match.choices.length || match.hero.hp <= 0) {
     tray.hidden = true;
     return;
@@ -473,17 +529,22 @@ function syncTray() {
     "УРОВЕНЬ " +
     (match.hero.level - match.pending + 1) +
     (match.pending > 1 ? "  •  ВЫБОР ×" + match.pending : "");
-  $("#reroll").hidden = !match.hero.reroll;
   if (shownChoices === match.choices) return;
+  const level = match.hero.level - match.pending + 1;
+  const reroll = $("#reroll");
+  reroll.disabled = !canReroll(match.hero);
+  reroll.hidden = !!match.hero.reroll && reroll.disabled;
+  reroll.textContent = match.hero.reroll ? "Переброс 1/1" : "Переброс 0/1 · ур. " + (level + 5 - (level % 5));
   shownChoices = match.choices;
   choosingAt = performance.now();
   $("#choices").innerHTML = match.choices
     .map(([name, desc, , color, d], i) => {
-      const rank = (match.hero.skills[name] || 0) + 1;
+      const exile = isExile(match.hero, match.choices[i]);
+      const rank = (match.hero.skills[name] || 0) + (exile ? 0 : 1);
       const u = match.choices[i],
         rarity = tiers[u.tier];
-      const exile = match.hero.exile && disruptive.has(name);
-      const label = u.evolution ? "Эволюция" : rarity.name;
+
+      const label = exile ? "Изгнание" : u.evolution ? "Эволюция" : rarity.name;
       if (name === "Орбита")
         desc = rank + " " + (rank === 1 ? "оборот" : rank === 5 ? "оборотов" : "оборота") + " вокруг тебя";
       if (name === "Живучесть")
@@ -499,14 +560,15 @@ function syncTray() {
           ) +
           " здоровья и лечение";
       if (u.evolution && rank > 1) desc += " · Сила ×" + (1 + 0.25 * Math.log2(rank)).toFixed(2);
-      return `<div class="card" data-tier="${u.tier}">
+      if (exile) desc = "Снять все ранги. Может выпасть снова.";
+      return `<div class="card${exile ? " removal" : ""}" data-tier="${u.tier}">
         <button class="pick"><kbd>${i + 1}</kbd>
         <svg viewBox="-10 -4 68 72"><path d="${d}" stroke-width="4" fill="none"/></svg>
-        <span><small>${label}</small><strong>${name}${rank > 1 ? " " + rank : ""}</strong>${desc}</span></button>
-        ${exile ? '<button class="exile" data-i="' + i + '">Изгнать</button>' : ""}</div>`;
+        <span><small>${label}</small><strong>${exile ? "Изгнать · " : ""}${name}${rank > 1 ? " " + rank : ""}</strong>${desc}</span></button>
+        </div>`;
     })
     .join("");
-  tray.querySelectorAll(".exile").forEach((el) => (el.onclick = () => revise(+el.dataset.i)));
+
   tray.querySelectorAll(".pick").forEach((el, i) => (el.onclick = () => choose(i)));
 }
 function end() {
@@ -635,6 +697,7 @@ function update(now) {
     }
     const a = match.hero;
     if (link?.host) hostFrame(now);
+    if (!active && !document.hidden) draw(match, sticks);
     if (active) {
       $("#dash").style.setProperty("--cool", Math.max(0, (100 * a.dashWait) / a.recharge) + "%");
       draw(match, sticks);
@@ -642,6 +705,7 @@ function update(now) {
       else syncTray();
     }
   }
+  if (!active && link && !document.hidden) drawBuild();
   last = now;
 }
 function frame(now) {

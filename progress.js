@@ -57,13 +57,15 @@ function restoreCheckpoint(data, slot, sound) {
     return value;
   };
   for (const [i, row] of data.actors.entries()) {
-    const a = Object.assign(
-      match.list[i],
-      { bans: [], exile: 0, reroll: 1, blood: 0 },
-      JSON.parse(row, decode),
-      { input: idleInput() },
-    );
+    const a = Object.assign(match.list[i], { reroll: 1, blood: 0 }, JSON.parse(row, decode), {
+      input: idleInput(),
+    });
     if (typeof a.orbit === "boolean") a.orbit = Number(a.orbit);
+    delete a.bans;
+    delete a.exile;
+    a.chargedAt ??= a.level - Math.max(0, a.pending - 1);
+    syncEvolutions(a);
+    if (a.pending && !validDraft(a, a.choices)) match.draft(a);
   }
   Object.assign(match, { zones: [] }, JSON.parse(data.world, decode), {
     sound,
@@ -77,9 +79,9 @@ function restoreCheckpoint(data, slot, sound) {
 function playerProgress(a) {
   return Object.fromEntries([
     ...Object.entries(a.skills),
-    ["bans", a.bans],
+    ["chargedAt", a.chargedAt],
     ["cards", a.choices.map((u) => upgrades.indexOf(u))],
-    ["exile", a.exile],
+
     ["reroll", a.reroll],
     ...["level", "xp", "next", "hp", "pending", "kills", "deaths", "dragons", "bestCombo"].map((k) => [
       k,
@@ -104,18 +106,14 @@ function restorePlayer(a, saved) {
     remaining -= count;
   }
   a.pending = Math.min(remaining, a.pending);
-  a.bans = Array.isArray(saved.bans)
-    ? [...new Set(saved.bans.filter((n) => disruptive.has(n)))].slice(0, Math.floor(a.level / 10))
-    : [];
-  a.exile = a.level >= 10 ? integer("exile", 0, 1) : 0;
+  syncEvolutions(a);
+  const draftLevel = a.level - Math.max(0, a.pending - 1);
+  a.chargedAt = integer("chargedAt", 1, draftLevel, draftLevel);
+
   a.reroll = integer("reroll", 0, 1, 1);
   if (a.pending && Array.isArray(saved.cards)) {
     const cards = [...new Set(saved.cards.filter(Number.isInteger).map((i) => upgrades[i]))];
-    if (
-      cards.length === 3 &&
-      cards.every((u) => u && !a.bans.includes(u[0]) && rankOf(a, u[0]) < u[2] && (!u[6] || u[6](a)))
-    )
-      a.choices = cards;
+    if (validDraft(a, cards)) a.choices = cards;
   }
   a.hp = Number.isFinite(saved.hp) && saved.hp > 0 ? clamp(saved.hp, 1, a.max) : a.max;
 }

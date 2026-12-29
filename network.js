@@ -290,14 +290,8 @@ function receiveNetwork(session, id, data) {
         p.inputTime = performance.now();
       }
     }
-    if (
-      a.hp > 0 &&
-      data.version === a.version &&
-      Number.isInteger(data.revise) &&
-      data.revise >= -1 &&
-      data.revise < 3
-    )
-      match.revise(a, data.revise);
+    if (data.version === a.version && data.revise === -1) match.revise(a, -1);
+
     if (
       a.hp > 0 &&
       Number.isInteger(data.pick) &&
@@ -370,9 +364,9 @@ function snapshot(m, peer) {
     pending: guest.pending,
 
     version: guest.version,
-    bans: guest.bans,
+    chargedAt: guest.chargedAt,
     reroll: guest.reroll,
-    exile: guest.exile,
+
     zones: m.zones.map(({ x, y, r, type }) => ({ x, y, r, type })),
     cards: guest.choices.map((u) => upgrades.indexOf(u)),
     shots: m.shots
@@ -469,7 +463,7 @@ function readFrame(f) {
   });
   m.pending = Number(f.pending);
 
-  Object.assign(a, { bans: f.bans, reroll: f.reroll, exile: f.exile, version: f.version });
+  Object.assign(a, { chargedAt: f.chargedAt, reroll: f.reroll, version: f.version });
   m.zones = f.zones;
   a.choices = link.cards || [];
   if (f.version !== link.version) {
@@ -519,8 +513,6 @@ function guestFrame(now) {
   }
   const a = match.hero;
   $("#dash").style.setProperty("--cool", Math.max(0, (100 * a.dashWait) / a.recharge) + "%");
-  if (state === "play") {
-    draw(match, sticks);
-    syncTray();
-  }
+  if (!document.hidden) draw(match, sticks);
+  if (state === "play") syncTray();
 }

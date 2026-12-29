@@ -210,3 +210,80 @@
     margin-top: 5px;
   }
 }
+
+#reroll:disabled {
+  background: #475052;
+  color: #fff;
+  cursor: default;
+  filter: none;
+  transform: none;
+  translate: none;
+}
+
+#choices .removal .pick {
+  background: #ffede5;
+  color: #652c24;
+  box-shadow:
+    inset 0 0 0 2px #a4453b,
+    0 4px #793931;
+}
+#choices .removal :is(small, strong, svg) {
+  color: #922f25;
+  stroke: currentColor;
+}
+#choices .removal small {
+  letter-spacing: 0.04em;
+}
+
+#tray.picked .draft,
+#tray.picked .card:not(.selected) {
+  opacity: 0;
+  transition: opacity 130ms ease-out;
+}
+#tray.picked .selected {
+  position: relative;
+  z-index: 1;
+  animation: chooseCard 360ms ease-out both;
+}
+#tray.picked .selected .pick {
+  animation: none;
+  transform: none;
+  translate: none;
+  background: #e8f7e8;
+  box-shadow:
+    inset 0 0 0 3px #33856a,
+    0 5px #276254;
+}
+#tray.picked .selected:not(.removal) :is(small, strong) {
+  color: #175741;
+}
+#tray.picked .selected.removal .pick {
+  background: #ffede5;
+  box-shadow:
+    inset 0 0 0 3px #a4453b,
+    0 5px #793931;
+}
+#tray.picked .selected kbd {
+  visibility: hidden;
+}
+@keyframes chooseCard {
+  0% {
+    transform: translateY(0) scale(0.97);
+  }
+  32% {
+    transform: translateY(-13px) scale(1.035);
+  }
+  75% {
+    transform: translateY(-10px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-24px) scale(0.96);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #tray.picked .selected {
+    animation: none;
+  }
+}

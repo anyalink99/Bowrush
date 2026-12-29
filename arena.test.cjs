@@ -5,9 +5,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const simulation = fs.readFileSync(path.join(__dirname, "arena.js"), "utf8");
-const { Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX } = vm.runInNewContext(
-  simulation + "\n({ Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX })",
-);
+const { Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX, isExile } =
+  vm.runInNewContext(
+    simulation + "\n({ Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX,isExile })",
+  );
 const idle = { x: 0, y: 0, aim: 0, fire: false, dash: false };
 function duel() {
   const m = new Match("Лучник", () => {});
@@ -128,16 +129,19 @@ test("Queued rewards preserve choices, even after 200 levels", () => {
   assert.equal(a.skills[first], 1);
   assert.equal(m.pending, 1);
   m.choose(0);
+  let ranks = 2;
   for (let i = 0; i < 200; i++) {
     a.xp = a.next;
     m.offer();
     assert.equal(new Set(m.choices).size, 3);
+    const card = m.choices[i % 3];
+    ranks += isExile(a, card) ? -a.skills[card[0]] : 1;
     m.choose(i % 3);
   }
   assert.equal(a.level, 203);
   assert.equal(
     Object.values(a.skills).reduce((x, y) => x + y, 0),
-    202,
+    ranks,
   );
 });
 test("Orbit only converts arrows that were fired and expires after exactly two laps", () => {
@@ -470,25 +474,79 @@ test("Milestones follow queued levels and a reroll does not consume a level", ()
     m.choose(0);
   }
 });
-test("Exile affects only disruptive cards and replaces one card for this life", () => {
+test("Every seventh draft replaces only as many slots as owned disruptive skills", () => {
+  const names = ["Орбита", "Бумеранг", "Наведение", "Вихрь"];
+  for (const level of [7, 14, 21, 35, 70])
+    for (let n = 0; n <= 4; n++) {
+      const m = duel(),
+        a = m.hero;
+      grant(a, "Залп");
+      for (const name of names.slice(0, n)) grant(a, name);
+      a.level = level + 1;
+      a.pending = 2;
+      m.offer();
+      for (let j = 0; j < 2; j++) {
+        assert.equal(a.choices.length, 3);
+        assert.equal(a.choices.filter((u) => isExile(a, u)).length, Math.min(n, 3));
+        assert.equal(new Set(a.choices).size, 3);
+        m.revise(a, -1);
+      }
+      m.choose(0);
+      assert.equal(a.pending, 1);
+      assert.ok(!a.choices.some((u) => isExile(a, u)));
+    }
+});
+test("Exile removes all ranks, disables dependent evolutions and allows reacquisition", () => {
   const m = duel(),
     a = m.hero;
-  a.level = 11;
-  a.exile = 1;
+  grant(a, "Орбита", 5);
+  grant(a, "Молния", 2);
+  grant(a, "Тесла", 2);
+  grant(a, "Гравитация");
+  m.shoot(a);
+  a.level = 14;
   a.pending = 1;
-  a.choices = [upgrades[10], upgrades[0], upgrades[1]];
-  m.revise(a, 1);
-  assert.equal(a.exile, 1);
-  m.revise(a, 0);
-  assert.equal(a.exile, 0);
-  assert.equal(a.choices[1], upgrades[0]);
-  assert.equal(a.choices[2], upgrades[1]);
-  assert.equal(new Set(a.choices).size, 3);
-  assert.ok(a.bans.includes("Орбита"));
-  for (let i = 0; i < 30; i++) {
-    m.draft(a);
-    assert.ok(!a.choices.includes(upgrades[10]));
+  m.offer();
+  m.choose(a.choices.indexOf(upgrades[10]));
+  assert.equal(a.orbit, 0);
+  assert.equal(a.skills["Орбита"], undefined);
+  assert.equal(a.pending, 0);
+  assert.equal(a.tesla, 0);
+  assert.ok(!a.gravity);
+  assert.equal(a.skills["Тесла"], 2);
+  assert.ok(!m.shots.some((s) => s.spin));
+  for (let i = 1; i <= 3; i++) {
+    a.level++;
+    a.pending = 1;
+    a.choices = [upgrades[10]];
+    m.choose(0);
+    assert.equal(a.orbit, i);
+    assert.equal(a.tesla, i === 3 ? 2 : 0);
+    assert.ok(a.gravity);
   }
+});
+test("Exiling a health modifier preserves the fraction of HP", () => {
+  const m = duel(),
+    a = m.hero;
+  grant(a, "Колосс");
+  a.level = 28;
+  a.hp = a.max * 0.5;
+  a.pending = 1;
+  m.offer();
+  m.choose(0);
+  assert.equal(a.max, 155);
+  assert.equal(a.hp, 77.5);
+});
+test("Redrawing the same milestone does not restore a spent charge", () => {
+  const m = duel(),
+    a = m.hero;
+  a.level = 10;
+  a.pending = 1;
+  m.offer();
+  m.revise(a, -1);
+  a.choices = [];
+  m.offer();
+  assert.equal(a.reroll, 0);
 });
 test("Double kills heal once per pair inside the two second window", () => {
   const m = duel(),
@@ -517,16 +575,19 @@ test("Dash produces orbit nova, healing, knockback and a temporary archer", () =
   m.companions(0.01);
   assert.equal(a.shadowPos, null);
 });
-test("All combination recipes need both ingredients, mythics require level 20", () => {
+test("All 14 evolutions require every ingredient at the specified rank", () => {
   const m = duel();
-  const pairs = upgrades.filter((u) => u.needs?.length === 2);
-  assert.equal(pairs.length, 9);
-  for (const u of pairs) {
+  const recipes = upgrades.filter((u) => u.evolution);
+  assert.equal(recipes.length, 14);
+  for (const u of recipes) {
     const a = duel().hero;
-    grant(a, u.needs[0]);
-    assert.ok(!u[6](a));
-    grant(a, u.needs[1]);
+    for (const [name, n] of Object.entries(u.requirements)) grant(a, name, n);
     assert.ok(u[6](a));
+    for (const name of u.needs) {
+      a.skills[name]--;
+      assert.ok(!u[6](a), u[0] + " / " + name);
+      a.skills[name]++;
+    }
   }
   const mythics = upgrades.filter((u) => u.tier === 4);
   assert.equal(mythics.length, 4);
@@ -542,10 +603,8 @@ test("Bots learn real cards, use on-hit effects, and at most two target the same
   const bots = m.list.filter((v) => v.id && !v.dragon);
   for (const b of bots) {
     assert.ok(b.level >= 16);
-    assert.equal(
-      Object.values(b.skills).reduce((x, y) => x + y, 0),
-      b.level - 1,
-    );
+    const ranks = Object.values(b.skills).reduce((x, y) => x + y, 0);
+    assert.ok(ranks > 0 && ranks <= b.level - 1);
     b.x = a.x + 160;
     b.y = a.y;
     b.brain = 0;
@@ -573,9 +632,9 @@ test("Checkpoints and online progression keep trajectories, draft and exile stat
   const m = new api.Match("test", () => {}),
     a = m.hero;
   grant(a, "Орбита", 5);
-  grant(a, "Молния");
+  grant(a, "Молния", 2);
   grant(a, "Тесла");
-  Object.assign(a, { level: 11, pending: 1, bans: ["Вихрь"], reroll: 0, exile: 0 });
+  Object.assign(a, { level: 14, pending: 1, reroll: 0 });
   m.offer();
   m.shoot(a);
   m.zone(a, a, "void", 90, 1);
@@ -588,7 +647,9 @@ test("Checkpoints and online progression keep trajectories, draft and exile stat
   api.restorePlayer(b, api.playerProgress(a));
   assert.equal(b.orbit, 5);
   assert.equal(b.tesla, 1);
-  assert.equal(b.bans[0], "Вихрь");
+  assert.equal(b.chargedAt, 14);
+  assert.equal(b.choices[0][0], "Орбита");
+  assert.equal(w.choices[0][0], "Орбита");
   assert.equal(b.reroll, 0);
   assert.equal(b.choices.length, 3);
 });
