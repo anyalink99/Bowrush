@@ -348,28 +348,32 @@ test("Dragons hold position, fire, reward XP and return at their nest", () => {
   assert.deepEqual([d.x, d.y], [x, y]);
   assert.equal(d.max, d.hp);
 });
-test("At level 15 hunters grow, dragons escalate, and warnings give time to move", () => {
+test("High levels keep elite bots but ground attacks stay local and avoidable", () => {
   const m = new Match("Тест", () => {}),
     h = m.hero,
     b = m.list[4],
     d = m.list[CAPACITY];
-  const hp = b.hp;
-  h.level = 15;
-  h.huntTimer = 0;
+  h.level = 35;
   h.immune = 0;
   m.director(0.1);
-  assert.ok(b.elite && b.hp > hp && b.count >= 2);
-  assert.equal(m.hazards.length, 3);
-  assert.ok(d.hp > 1200);
-  m.updateHazards(0.5);
+  assert.ok(b.elite && b.count >= 2 && b.hp > 170 && d.hp > 1200);
+  assert.equal(m.hazards.length, 0);
+  d.attacker = h;
+  d.rest = 3;
+  d.delay = 0;
+  d.shotsFired = 2;
+  m.dragonMind(d);
+  assert.equal(m.hazards.length, 0);
+  Object.assign(h, { x: d.x + 156, y: d.y });
+  d.delay = 0;
+  d.shotsFired = 5;
+  m.dragonMind(d);
+  assert.equal(m.hazards.length, 1);
+  m.updateHazards(1.5);
   assert.equal(h.hp, h.max);
-  m.updateHazards(0.75);
-  assert.ok(h.hp < h.max);
-  h.level = 24;
-  h.huntTimer = 0;
-  m.hazards = [];
-  m.director(0.1);
-  assert.equal(m.hazards.length, 5);
+  h.x += 90;
+  m.updateHazards(0.2);
+  assert.equal(h.hp, h.max);
 });
 test("A single arrow can trigger a chain, an explosion and a shockwave on orbit", () => {
   const m = duel(),
@@ -554,4 +558,38 @@ test("Checkpoints and online progression keep trajectories, draft and exile stat
   assert.equal(b.bans[0], "Вихрь");
   assert.equal(b.reroll, 0);
   assert.equal(b.choices.length, 3);
+});
+
+test("Bots turn at a bounded speed and fire along their visible heading", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  b.aim = 0;
+  b.delay = 0;
+  b.brain = 0;
+  const dt = 1 / 90;
+  for (let i = 0; i < 100 && !m.shots.length; i++) {
+    const prev = b.aim;
+    a.vy = i < 10 ? 830 : 0;
+    m.bot(b, dt);
+    const change = b.aim - prev;
+    assert.ok(Math.abs(Math.atan2(Math.sin(change), Math.cos(change))) <= 6.5 * dt + 1e-8);
+    if (i < 20) assert.equal(m.shots.length, 0);
+  }
+  assert.equal(m.shots.length, 1);
+  assert.ok(Math.abs(Math.sin(b.aim) - m.shots[0].dy / m.shots[0].speed) < 1e-8);
+  assert.ok(Math.cos(b.aim) < -0.98);
+});
+test("Small differences in target distance do not make a bot change its mind", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  const other = m.spawn(2, "Other");
+  Object.assign(other, { x: b.x + 180, y: b.y, immune: 0 });
+  b.enemy = a;
+  b.brain = 0;
+  m.bot(b, 0.01);
+  assert.equal(b.enemy, a);
+  other.x = b.x + 80;
+  b.brain = 0;
+  m.bot(b, 0.01);
+  assert.equal(b.enemy, other);
 });

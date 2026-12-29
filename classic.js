@@ -223,8 +223,10 @@ const classicArt = (() => {
     c = main;
   }
   function archer(a, t) {
-    const hero = a === match.hero,
-      dir = Math.cos(a.aim) < 0 ? -1 : 1;
+    const hero = a === match.hero;
+    const horizontal = Math.cos(a.aim);
+    if (!a.facing || Math.abs(horizontal) > 0.12) a.facing = horizontal < 0 ? -1 : 1;
+    const dir = a.facing;
     c.save();
     c.translate(a.x, a.y);
     c.scale(bodyScale(a), bodyScale(a));

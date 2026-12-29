@@ -9,6 +9,13 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const angle = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+function turnBow(a, desired, dt) {
+  const delta = angleDelta(a.aim, desired);
+  const step = clamp(delta * (1 - Math.exp(-dt * 15)), -dt * 6.5, dt * 6.5);
+  a.aim = angleDelta(0, a.aim + step);
+  return Math.abs(delta - step);
+}
 const upgrades = [
   [
     "Залп",
@@ -703,7 +710,7 @@ class Match {
       bestCombo: 0,
       pulse: 0,
       shake: 0,
-      huntTimer: 3,
+
       input: idleInput(),
       deaths: 0,
       dragons: 0,
@@ -1672,6 +1679,10 @@ class Match {
   }
   updateHazards(dt) {
     for (const z of this.hazards) {
+      if (z.source.hp <= 0) {
+        z.t = 0;
+        continue;
+      }
       z.t -= dt;
       if (z.t > 0) continue;
       this.burst(z, "#ff9b24", 15);
@@ -1706,20 +1717,15 @@ class Match {
     if (d.id === CAPACITY + 1 && d.shotsFired % 3 === 0) {
       for (let j = 0; j < 10; j++) this.launch(d, d, d.aim + (j * TAU) / 10, 0.76);
     }
-    if (d.id === CAPACITY + 2 && d.shotsFired % 3 === 0) {
-      for (const sign of [-1, 1])
-        this.warning(d, { x: target.x + sign * 116, y: target.y }, 73, d.damage, 1.12);
-    }
-    if ((stage >= 1 && d.shotsFired % 2 === 1) || rage || !clearShot(d, target)) {
-      this.warning(d, target, 78 + stage * 6, d.damage * 1.35, 1.12 - 0.04 * stage);
-      if (stage >= 3)
-        this.warning(
-          d,
-          { x: target.x + target.vx * 0.68, y: target.y + target.vy * 0.68 },
-          84,
-          d.damage,
-          1.27,
-        );
+    // A single, stationary warning near the nest. No long-range ground strikes.
+    if (
+      (stage || rage) &&
+      d.shotsFired % 3 === 0 &&
+      dist(d, target) < 350 &&
+      clearShot(d, target) &&
+      !this.hazards.some((z) => dist(z, target) < 220)
+    ) {
+      this.warning(d, target, 64, Math.min(target.max * 0.14, d.damage), 1.65);
     }
   }
   director(dt) {
@@ -1743,24 +1749,6 @@ class Match {
           }
           this.scaleOpponent(a);
         }
-    }
-    for (const p of this.list) {
-      if (p.id || p.hp <= 0 || p.level < 15) continue;
-      if ((p.huntTimer -= dt) > 0) continue;
-      const d = this.list.filter((a) => a.dragon && a.hp > 0).sort((a, b) => dist(a, p) - dist(b, p))[0];
-      if (!d) continue;
-      p.huntTimer = Math.max(4, 10 - (p.level - 15) * 0.25);
-      const n = p.level >= 24 ? 5 : 3;
-      for (let i = 0; i < n; i++) {
-        const t = (TAU * (i - 1)) / (n - 1) + this.time;
-        this.warning(
-          d,
-          { x: p.x + (i ? 135 * Math.cos(t) : 0), y: p.y + (i ? 135 * Math.sin(t) : 0) },
-          88,
-          35 + p.level * 1.55,
-          1.22 + i * 0.14,
-        );
-      }
     }
   }
   train(a, level) {
@@ -1825,16 +1813,21 @@ class Match {
   bot(a, dt) {
     if ((a.brain -= dt) <= 0) {
       a.brain = rand(0.09, 0.18);
+      const previous = a.enemy;
       let best = a.elite ? 580 : 515;
       a.enemy = null;
       for (const b of this.list) {
         if (b === a || b.hp <= 0 || b.dragon) continue;
         if (this.focusFull(a, b)) continue;
-        const d = dist(a, b);
+        const d = dist(a, b) * (b === previous ? 0.84 : 1);
         if (d < best && clearShot(a, b)) {
           a.enemy = b;
           best = d;
         }
+      }
+      if (a.enemy !== previous) {
+        a.leadX = a.leadY = 0;
+        a.aimError = rand(-0.065, 0.065);
       }
       if (!a.enemy) {
         if (!a.goal || dist(a, a.goal) < 20 || a.until < this.time || a.blocked) {
@@ -1856,19 +1849,27 @@ class Match {
       const dir = angle(a, b) + a.turn * (d < hold - 55 ? 2.45 : d < hold + 55 ? 1.48 : 0.58);
       a.vx = Math.cos(dir);
       a.vy = Math.sin(dir);
-      a.aim = angle(a, { x: b.x + b.vx * d * 0.0018, y: b.y + b.vy * d * 0.0018 });
+      // Smooth target velocity before predicting. A dash should not swing the bow across the arena.
+      const lead = Math.min(0.58, d * 0.0018);
+      const blend = 1 - Math.exp(-dt * 9);
+      const factor = Math.min(1, 240 / (Math.hypot(b.vx, b.vy) || 1));
+      a.leadX = (a.leadX || 0) * (1 - blend) + b.vx * factor * blend;
+      a.leadY = (a.leadY || 0) * (1 - blend) + b.vy * factor * blend;
+      const desired = angle(a, { x: b.x + a.leadX * lead, y: b.y + a.leadY * lead }) + (a.aimError || 0);
+      const error = turnBow(a, desired, dt);
       const crowded = a.delay <= 0 && this.shots.reduce((n, s) => n + (s.owner === a && s.ttl > 0), 0) >= 14;
       if (crowded) a.delay = 0.18;
-      if (a.delay <= 0 && b.immune <= 0.3 && a.immune <= 0.25 && clearShot(a, b)) {
-        a.aim += rand(-0.075, 0.075);
+      if (error < 0.105 && a.delay <= 0 && b.immune <= 0.3 && a.immune <= 0.25 && clearShot(a, b)) {
         this.shoot(a);
+        a.aimError = rand(-0.065, 0.065);
         a.delay = Math.max(0.22, a.delay * rand(0.97, 1.22));
         if (a.count >= 3 || a.echo) a.delay *= 1.24;
       }
     } else {
-      a.aim = angle(a, a.goal || this.hero);
-      a.vx = Math.cos(a.aim);
-      a.vy = Math.sin(a.aim);
+      const heading = angle(a, a.goal || this.hero);
+      if (!a.goal || dist(a, a.goal) > 18) turnBow(a, heading, dt);
+      a.vx = Math.cos(heading);
+      a.vy = Math.sin(heading);
     }
     if (a.evadeWait <= 0 && a.enemy) {
       const incoming = this.shots.find(

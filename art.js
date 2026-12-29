@@ -238,15 +238,26 @@ function arrow(s) {
   c.restore();
 }
 function resize() {
-  vw = innerWidth;
-  vh = innerHeight;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  if (pointer && vw && vh) {
+    pointer.x *= rect.width / vw;
+    pointer.y *= rect.height / vh;
+  }
+  vw = rect.width;
+  vh = rect.height;
   dpr = Math.min(devicePixelRatio, 2);
-  canvas.width = vw * dpr;
-  canvas.height = vh * dpr;
-  zoom = clamp(Math.min(vw / 1160, vh / 740), 0.65, 1.65);
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.width = Math.round(vw * dpr);
+  canvas.height = Math.round(vh * dpr);
+  // Field of view depends on aspect ratio, independently of browser zoom and raster density.
+  zoom = Math.max(Math.min(vw / 1160, vh / 740), vw / (W + 240), vh / 1420);
+  c.setTransform(canvas.width / vw, 0, 0, canvas.height / vh, 0, 0);
   c.lineJoin = "round";
   c.lineCap = "round";
+  if (match) {
+    camera(match.hero);
+    if (state === "pause") draw(match, sticks);
+  }
 }
 function camera(a) {
   camX = clamp(a.x - vw / zoom / 2, -125, Math.max(-125, W - vw / zoom + 125));
@@ -454,10 +465,6 @@ function draw(m, sticks) {
     title("Возрождение через " + Math.ceil(m.hero.respawn) + " с", vw / 2, vh / 2 - 17, 21, "#ffe56a");
     title("Тебя сразил " + m.hero.finisher, vw / 2, vh / 2 + 19, 16);
   }
-  if (m.hero.level >= 15 && m.list.some((a) => a.dragon && a.hp > 0)) {
-    const timer = Math.max(0, Math.ceil(m.hero.huntTimer));
-    title("ОХОТА ДРАКОНОВ  ·  " + timer + " с", vw / 2, 135, 14, timer < 3 ? "#ff7258" : "#ffd170");
-  }
   if (m.combo >= 2) {
     c.save();
     c.globalAlpha = Math.min(1, m.comboTime * 3);
@@ -471,16 +478,13 @@ function draw(m, sticks) {
     bar(vw / 2 - 53, vw < 865 ? 117 : 112, 106, 8, m.comboTime / 1.65, "#ffb32e");
     c.restore();
   }
-  if (pointer && !sticks.aim) {
+  if (pointer && !sticks.aim && m.pulse > 0) {
     c.save();
     c.translate(pointer.x, pointer.y);
-    oval(0, 0, 3, 3, "white", ink, 1.5);
-    c.rotate(m.pulse > 0 ? Math.PI / 4 : 0);
     for (let i = 0; i < 4; i++) {
       c.rotate(Math.PI / 2);
-      const line = m.pulse > 0 ? "M6 0H19" : "M7 0H14";
-      path(line, null, ink, 5);
-      path(line, null, m.pulse > 0 ? "#ffe13a" : "white", 2.5);
+      path("M11 11L17 17", null, "#161d22", 6);
+      path("M11 11L17 17", null, "#ffe052", 3);
     }
     c.restore();
   }

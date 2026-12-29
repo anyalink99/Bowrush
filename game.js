@@ -158,7 +158,7 @@ function dialog(mode, heading, body, close = true) {
   shade.hidden = false;
   $("#hud").hidden = true;
   menu.inert = true;
-  panel.scrollTop = 0;
+  panel.scrollTop = shade.scrollTop = 0;
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
 let mode = "online";
@@ -269,19 +269,53 @@ if ("requestIdleCallback" in window) {
 }
 $("#start").onsubmit = (e) => {
   e.preventDefault();
-  if (mode === "online") {
-    stats.name = $("#nickname").value.trim();
-    save();
-    match = null;
-    dialog(
-      "room",
-      "Поиск арены",
-      '<p id="networkStatus">Подключение…</p><button id="cancel" class="blue">Отмена</button>',
-    );
-    $("#cancel").onclick = home;
-    publicPlay();
-  } else start();
+  if (mode === "online") joinArena();
+  else start();
 };
+function joinArena(code = "") {
+  stats.name = $("#nickname").value.trim();
+  save();
+  match = null;
+  dialog(
+    "room",
+    "Поиск арены",
+    '<p id="networkStatus">Подключение…</p><button id="cancel" class="blue">Отмена</button>',
+  );
+  $("#cancel").onclick = home;
+  publicPlay(0, code);
+}
+function friendRoom(initial = "") {
+  dialog(
+    "friends",
+    "Играть с друзьями",
+    "<p>Введите одинаковый код на обоих устройствах или создайте комнату и поделитесь ссылкой из паузы.</p>" +
+      '<form id="friendForm"><input id="friendCode" required aria-label="Код комнаты" placeholder="Код комнаты" pattern="[A-Za-z0-9]{4,12}" maxlength="12" autocomplete="off" title="От 4 до 12 латинских букв или цифр">' +
+      '<button class="gold">Войти</button></form><button class="blue" id="create">Создать комнату</button>',
+  );
+  $("#friendCode").value = initial;
+  $("#friendForm").onsubmit = (e) => {
+    e.preventDefault();
+    $("#online").click();
+    joinArena($("#friendCode").value.toUpperCase());
+  };
+  $("#create").onclick = () => {
+    $("#online").click();
+    joinArena(
+      Array.from(
+        crypto.getRandomValues(new Uint8Array(6)),
+        (n) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[n % 32],
+      ).join(""),
+    );
+  };
+  $("#friendCode").focus();
+}
+$("#friends").onclick = () => friendRoom();
+function openInvite() {
+  const code = new URLSearchParams(location.hash.slice(1)).get("room");
+  if (state === "menu" && /^[A-Z0-9]{4,12}$/i.test(code || "")) friendRoom(code.toUpperCase());
+}
+window.addEventListener("hashchange", openInvite);
+
 for (const [id, value] of [
   ["#online", "online"],
   ["#room", "solo"],
@@ -327,7 +361,7 @@ $("#help").onclick = () => {
           row("Рывок", "Пробел") +
           row("Усиления", "1 • 2 • 3") +
           row("Пауза", "Esc")) +
-      '<p>Рывок проходит сквозь стены и лаву. Драконы дают опыт и с 15-го уровня охотятся за тобой.</p><p>Переброс обновляется каждые 5 уровней, изгнание — каждые 10. Изгнание убирает карту из колоды до конца жизни.</p><p>Совмещай навыки для эволюций. С 20-го уровня доступны мифические карты со штрафами.</p><button id="ok" class="blue">Понятно</button>',
+      '<p>Рывок проходит сквозь стены и лаву. Драконы дают опыт. Вблизи логова выходи из красного круга до взрыва.</p><p>Переброс обновляется каждые 5 уровней, изгнание — каждые 10. Изгнание убирает карту из колоды до конца жизни.</p><p>Совмещай навыки для эволюций. С 20-го уровня доступны мифические карты со штрафами.</p><button id="ok" class="blue">Понятно</button>',
   );
   $("#ok").onclick = home;
 };
@@ -338,6 +372,8 @@ function pause() {
     "pause",
     link ? "Онлайн" : "Пауза",
     (link ? "<p>Бой продолжается · Игроков " + match.list.filter((a) => !a.id).length + " / 14</p>" : "") +
+      (link?.code ? '<button id="copyRoom">Код ' + link.code + " · Скопировать ссылку</button>" : "") +
+      (link ? '<p id="players"></p>' : "") +
       row("Счёт / смерти", match.hero.kills + " / " + match.hero.deaths) +
       row("Драконов", match.hero.dragons) +
       row("Уровень", match.hero.level) +
@@ -346,17 +382,35 @@ function pause() {
         .map(([skill, count]) => "<span>" + skill + (count > 1 ? " ×" + count : "") + "</span>")
         .join("") +
       "</div>" +
-      "<details><summary>Как открыть эволюции</summary>" +
+      "<details><summary>Как открыть эволюции</summary><div class='recipes'>" +
       upgrades
         .filter((u) => u.evolution)
         .map((u) => row(u[0], u.needs.length === 1 ? "Орбита V" : u.needs.join(" + ")))
         .join("") +
-      "</details>" +
+      "</div></details>" +
       '<button class="themeSwitch" id="pauseTheme"></button>' +
       '<div class="volume"><button id="mute" aria-label="Переключить звук"><svg><use href="#sound"/></svg></button><input id="volume" aria-label="Громкость" type="range" min="0" max="100"><output id="percent"></output></div>' +
-      '<button class="gold" id="go">Продолжить</button><button class="blue" id="exit">В меню</button>',
+      '<div class="actions"><button class="gold" id="go">Продолжить</button><button class="blue" id="exit">В меню</button></div>',
   );
 
+  if (link)
+    $("#players").textContent = match.list
+      .filter((a) => !a.id)
+      .map((a) => a.name)
+      .join(" · ");
+  if (link?.code) {
+    const url = new URL(location.href);
+    url.hash = "room=" + link.code;
+    $("#copyRoom").onclick = async (e) => {
+      const button = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText(url.href);
+        button.textContent = "Ссылка скопирована";
+      } catch {
+        window.prompt("Ссылка на комнату", url.href);
+      }
+    };
+  }
   $("#pauseTheme").textContent = $("#theme").textContent;
   $("#pauseTheme").onclick = $("#theme").onclick;
   $("#go").onclick = resume;
@@ -382,7 +436,8 @@ function updateVolume() {
 $("#pause").onclick = pause;
 function dismiss() {
   if (state === "pause") resume();
-  else if (state === "how" || state === "stats" || state === "end" || state === "room") home();
+  else if (state === "how" || state === "stats" || state === "end" || state === "friends" || state === "room")
+    home();
 }
 $("#dismiss").onclick = dismiss;
 shade.onclick = (e) => {
@@ -500,6 +555,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
 });
 window.addEventListener("resize", resize);
+canvas.onpointerleave = (e) => {
+  if (!canvas.hasPointerCapture(e.pointerId)) pointer = null;
+};
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 $("#dash").onpointerdown = (e) => {
   e.preventDefault();
@@ -507,6 +565,7 @@ $("#dash").onpointerdown = (e) => {
 };
 canvas.onpointerdown = (e) => {
   if (state !== "play") return;
+  if (e.pointerType === "touch") pointer = null;
   canvas.setPointerCapture(e.pointerId);
   if (e.pointerType === "touch") {
     const side = e.clientX < vw / 2 ? "move" : "aim";
@@ -597,3 +656,5 @@ setInterval(() => {
   if (document.hidden && link?.host && match) update(performance.now());
 }, 40);
 requestAnimationFrame(frame);
+
+openInvite();

@@ -427,7 +427,7 @@ p {
 }
 @media (max-width: 650px) {
   #start {
-    font-size: min(4vw, 2.65vh);
+    font-size: min(3.55vw, 2.65vh);
   }
   #yard b:nth-of-type(even) {
     display: none;
@@ -563,4 +563,11 @@ details .line b {
 #record svg,
 #start .gold svg {
   display: none;
+}
+
+@media (max-width: 650px) {
+  #networkBadge {
+    overflow-wrap: anywhere;
+    line-height: 1.15;
+  }
 }

@@ -9,6 +9,7 @@ function stopLink() {
   link = null;
   if (!session) return;
   clearInterval(session.timer);
+  clearTimeout(session.retry);
   if (session.room) Promise.resolve(session.room.leave()).catch(() => {});
 }
 
@@ -34,12 +35,15 @@ function loadNetwork() {
   return networkLibrary;
 }
 
-async function publicPlay(shard = 0) {
+async function publicPlay(shard = 0, code = "") {
   stopLink();
   const session = (link = {
     shard,
+    code,
+    created: Date.now(),
     token: crypto.randomUUID?.() || Math.random().toString(36).slice(2),
     known: new Map(),
+    cooldown: new Map(),
     peers: new Map(),
     joined: performance.now(),
     sent: 0,
@@ -49,24 +53,49 @@ async function publicPlay(shard = 0) {
     progress: match?.network ? playerProgress(match.hero) : readProgress("online"),
   });
   setNetworkStatus("Поиск арены…");
+  // A slow script or relay should never keep the launch dialog open.
+  session.timer = setInterval(() => maintainRoom(session), 350);
+  connectRoom(session);
+}
+
+async function connectRoom(session) {
   try {
     await loadNetwork();
     if (link !== session) return;
-    session.room = Trystero.joinRoom({ appId: "bowrush-public-v2", identity: "none" }, "arena-" + shard);
+    session.room = Trystero.joinRoom(
+      {
+        appId: "bowrush-public-v2",
+        identity: "none",
+        relayConfig: {
+          urls: [
+            "wss://nostr.hifish.org",
+            "wss://relay.nostr.com",
+            "wss://relay.notoshi.win",
+            "wss://relay.primal.net",
+          ],
+        },
+      },
+      session.code ? "friends-" + session.code : "arena-" + session.shard,
+    );
     session.channel = session.room.makeAction("bowrush");
     session.channel.onMessage((data, { peerId }) => receiveNetwork(session, peerId, data));
     session.room.onPeerJoin(({ peerId }) => announce(session, peerId));
     session.room.onPeerLeave(({ peerId }) => forgetPeer(session, peerId));
-    session.timer = setInterval(() => maintainRoom(session), 350);
+    if (session.host) setNetworkStatus("Онлайн · поиск игроков");
   } catch {
     if (link !== session) return;
-    // Keep an online-mode run available while attempting to reconnect.
-    becomeHost(session);
-    setNetworkStatus("Нет связи · боты");
+    session.room?.leave();
+    session.room = null;
+    if (!session.host) becomeHost(session);
+    setNetworkStatus("Боты · повтор подключения");
+    session.retry = setTimeout(() => connectRoom(session), 4000);
   }
 }
 
 function setNetworkStatus(message) {
+  if (link?.code) message = link.code + " · " + message;
+  if (matchMedia("(max-width: 650px)").matches && message.includes("поиск игроков"))
+    message = link?.code || "Поиск игроков";
   const element = document.querySelector("#networkStatus");
   if (element) element.textContent = message;
   const badge = document.querySelector("#networkBadge");
@@ -77,6 +106,8 @@ function announce(session, id) {
     presence: {
       token: session.token,
       host: session.host,
+      seats: session.peers.size,
+      created: session.created,
       free: session.host && session.peers.size < CAPACITY - 1,
     },
   });
@@ -89,40 +120,72 @@ function forgetPeer(session, id) {
   if (peer) {
     session.peers.delete(id);
     match.replaceSlot(peer.slot, false);
-    setNetworkStatus("ОНЛАЙН · " + (session.peers.size + 1) + " / 14");
+    setNetworkStatus(
+      session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
+    );
   }
   if (session.peer === id) {
-    if (match) session.progress = playerProgress(match.hero);
+    if (match && session.hadRemoteFrame) session.progress = playerProgress(match.hero);
     session.peer = null;
-    session.joined = performance.now();
+    session.welcomed = false;
+    session.joined = performance.now() - searchTime;
     setNetworkStatus("Переподключение…");
   }
 }
 
+// Keep the most populated arena. If both just started with bots, prefer the older one.
+// Older releases compare only tokens, so use the same ordering when talking to them.
+function hostOrder(a, b) {
+  if (a.created && b.created) {
+    const difference = a.seats - b.seats || b.created - a.created;
+    if (difference) return -difference;
+  }
+  return a.token.localeCompare(b.token);
+}
 function maintainRoom(session) {
   if (link !== session) return;
   const now = performance.now();
+  if (!session.room) {
+    if (!session.host && now - session.joined >= searchTime) becomeHost(session);
+    return;
+  }
+  for (const [id, until] of session.cooldown) if (now >= until) session.cooldown.delete(id);
   for (const id of Object.keys(session.room.getPeers())) announce(session, id);
   for (const [id, p] of session.known) if (now - p.seen > 6500) forgetPeer(session, id);
   const hosts = [...session.known]
-    .filter(([, p]) => p.host)
-    .sort((a, b) => a[1].token.localeCompare(b[1].token));
+    .filter(([id, p]) => p.host && !session.cooldown.has(id))
+    .sort((a, b) => hostOrder(a[1], b[1]));
   if (session.peer) {
-    if (!session.welcomed && now - session.requested > 2800) forgetPeer(session, session.peer);
-    else if (!session.welcomed) requestSlot(session, session.peer);
+    if (
+      session.known.get(session.peer)?.host === false ||
+      now - (session.received ?? session.requested) > 4500
+    ) {
+      const id = session.peer;
+      session.cooldown.set(id, now + 8000);
+      transmit(session, id, { release: true });
+      forgetPeer(session, id);
+      becomeHost(session);
+    } else if (!session.welcomed) requestSlot(session, session.peer);
     return;
   }
   const available = hosts.find(([, p]) => p.free);
   if (
     available &&
-    (!session.host || available[1].token.localeCompare(session.token) < 0) &&
-    (!session.host || !session.peers.size || available[1].token.localeCompare(session.token) < 0)
+    (!session.host ||
+      hostOrder(available[1], { created: session.created, seats: session.peers.size, token: session.token }) <
+        0)
   ) {
     if (match) session.progress = playerProgress(match.hero);
+    session.fromGuest = !!session.hadRemoteFrame;
     session.host = false;
+    for (const peer of session.peers.values()) match.replaceSlot(peer.slot, false);
     session.peers.clear();
     session.peer = available[0];
     session.requested = now;
+    session.received = null;
+    session.transfer = null;
+    session.hadRemoteFrame = false;
+    setNetworkStatus("Вход на арену…");
     session.welcomed = false;
     session.version = -1;
     session.cards = [];
@@ -132,12 +195,16 @@ function maintainRoom(session) {
   }
   if (session.host || now - session.joined < searchTime) return;
   if (hosts.length && !available) {
-    publicPlay(session.shard + 1);
+    if (session.code) {
+      stopLink();
+      setNetworkStatus("Комната заполнена");
+    } else publicPlay(session.shard + 1);
     return;
   }
-  const candidates = [session.token, ...[...session.known.values()].map((p) => p.token)].sort((a, b) =>
-    a.localeCompare(b),
-  );
+  const candidates = [
+    session.token,
+    ...[...session.known].filter(([id]) => !session.cooldown.has(id)).map(([, p]) => p.token),
+  ].sort((a, b) => a.localeCompare(b));
   if (candidates[0] === session.token || now - session.joined > 5000) becomeHost(session);
 }
 
@@ -147,7 +214,9 @@ function requestSlot(session, id) {
 
 function becomeHost(session) {
   session.host = true;
-  setNetworkStatus("ОНЛАЙН · " + (session.peers.size + 1) + " / 14");
+  setNetworkStatus(
+    session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
+  );
   session.welcomed = false;
   const transfer = session.transfer;
   const own = transfer?.slots.find(([token]) => token === session.token);
@@ -162,7 +231,7 @@ function becomeHost(session) {
     } catch {
       match = null;
     }
-  } else if (!match?.network || match.hero.slot !== 0 || session.hadRemoteFrame) {
+  } else if (!match?.network || match.hero.slot !== 0 || session.hadRemoteFrame || session.fromGuest) {
     match = null;
   }
   if (!match) {
@@ -200,13 +269,19 @@ function receiveNetwork(session, id, data) {
         match.offer(actor);
         peer = { slot, token: data.token, inputTime: 0, sounds: [] };
         session.peers.set(id, peer);
-        setNetworkStatus("ОНЛАЙН · " + (session.peers.size + 1) + " / 14");
+        setNetworkStatus(
+          session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
+        );
       }
       transmit(session, id, { welcome: peer.slot });
     }
     const p = session.peers.get(id);
     if (!p) return;
     const a = match.list[p.slot];
+    if (data.release) {
+      forgetPeer(session, id);
+      return;
+    }
     if (data.input) {
       const { x, y, aim, fire, dash } = data.input;
       if ([x, y, aim].every(Number.isFinite)) {
@@ -235,12 +310,15 @@ function receiveNetwork(session, id, data) {
   }
   if (id !== session.peer) return;
   if (data.full) {
-    publicPlay(session.shard + 1);
+    if (session.code) {
+      stopLink();
+      setNetworkStatus("Комната заполнена");
+    } else publicPlay(session.shard + 1);
     return;
   }
   if (Number.isInteger(data.welcome) && data.welcome >= 0 && data.welcome < CAPACITY) {
     session.slot = data.welcome;
-    setNetworkStatus("ОНЛАЙН · подключено");
+    setNetworkStatus("Синхронизация…");
     session.welcomed = true;
   }
   if (!session.welcomed) return;
@@ -251,17 +329,20 @@ function receiveNetwork(session, id, data) {
         match = new Match(stats.name || "Лучник", gameSound);
         match.network = true;
       }
-      readFrame(data.frame);
+      if (!readFrame(data.frame)) return;
       session.hadRemoteFrame = true;
       if (state === "room") showMatch();
     } catch {
+      session.cooldown.set(id, performance.now() + 12000);
+      transmit(session, id, { release: true });
       forgetPeer(session, id);
+      becomeHost(session);
     }
   }
 }
 // Compact actor rows exclude enemy references and other simulation-only fields.
 const fields =
-  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime huntTimer".split(
+  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime".split(
     " ",
   );
 const roundCoord = (v) => Math.round(v * 10) / 10;
@@ -275,7 +356,13 @@ function snapshot(m, peer) {
     k: guest.shake,
     p: guest.pulse,
     actors: m.list.map((a) =>
-      fields.map((k) => (typeof a[k] === "number" ? roundCoord(a[k]) : (a[k] ?? null))),
+      fields.map((k) =>
+        typeof a[k] === "number"
+          ? k === "aim" || k === "recoil"
+            ? Math.round(a[k] * 1000) / 1000
+            : roundCoord(a[k])
+          : (a[k] ?? null),
+      ),
     ),
     xp: guest.xp,
     next: guest.next,
@@ -357,6 +444,11 @@ function readFrame(f) {
     const a = list[i],
       old = m.list[i];
     if (old && old.hp > 0 && a.hp > 0 && dist(old, a) < 100) {
+      a.facing = old.facing;
+      if (a.id && !a.dragon && old.id === a.id) {
+        a.fromAim = old.aim;
+        a.aimDelta = angleDelta(old.aim, a.aim);
+      }
       a.fromX = old.x;
       a.fromY = old.y;
       a.toX = a.x;
@@ -409,6 +501,7 @@ function readFrame(f) {
     spin: spin && { dir: spin[0], radius: spin[1], rotation: spin[2], lap: spin[3] },
   }));
   for (const [key, n] of f.sounds) if (Object.hasOwn(volumes, key)) sound(key, Number(n) || 0);
+  return true;
 }
 function guestFrame(now) {
   if (now - link.sent >= 24 || dashing || singleShot) {
@@ -416,9 +509,11 @@ function guestFrame(now) {
     sendNet({ input: state === "play" ? controls() : idleInput() });
     dashing = singleShot = false;
   }
+  if (!link.hadRemoteFrame || !link.peer) return;
   const t = clamp((now - link.received) / link.blendMs, 0, 1);
   for (const a of match.list) {
     if (a.fromX === undefined) continue;
+    if (a.fromAim !== undefined) a.aim = a.fromAim + t * a.aimDelta;
     a.x = a.fromX + (a.toX - a.fromX) * t;
     a.y = a.fromY + (a.toY - a.fromY) * t;
   }

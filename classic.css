@@ -912,3 +912,8 @@ p {
     --round: 34px;
   }
 }
+
+#friends {
+  color: white;
+  background: #14335de6;
+}
