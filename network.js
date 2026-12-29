@@ -133,7 +133,7 @@ function becomeHost(session) {
       session.reserved=new Map(transfer.slots.filter(([token])=>token!==session.token));
       // Former hosts and stale seats become bots. Their actor progress can be restored by a returning peer.
       session.recovered = new Map([...session.reserved].map(([token,slot])=>[token,match.list[slot]]));
-      for(const slot of session.reserved.values())match.replaceSlot(slot,false);
+      for(const slot of session.reserved.values())match.replaceSlot(slot,false,slot===0?"Raven":undefined);
     } catch { match=null; }
   } else if(!match?.network || match.hero.slot!==0 || session.hadRemoteFrame) {
     match=null;

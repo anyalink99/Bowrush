@@ -681,7 +681,7 @@ class Match {
   }
   replaceSlot(slot, human, name) {
     const old = this.list[slot];
-    const a = this.spawn(human ? 0 : slot, name || names[slot - 1]);
+    const a = this.spawn(human ? 0 : (slot || 1), name || names[slot - 1] || "Raven");
     this.list.pop();
     const p = this.place(205);
     Object.assign(a, p, { slot, color: colors[slot], immune: 2.3 });

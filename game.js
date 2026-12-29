@@ -216,6 +216,7 @@ if ("requestIdleCallback" in window) {
 $("#start").onsubmit = (e) => {
   e.preventDefault();
   if(mode==="online"){
+    stats.name=$("#nickname").value.trim();save();
     match=null;
     dialog("room","Поиск арены",'<p id="networkStatus">Подключение…</p><button id="cancel" class="blue">Отмена</button>');
     $("#cancel").onclick=home;
