@@ -1,0 +1,1632 @@
+"use strict";
+
+const W = 2240,
+  H = 1600,
+  TARGET_RADIUS = 36,
+  TAU = Math.PI * 2;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const angle = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+const upgrades = [
+  [
+    "Залп",
+    "Ещё одна стрела в веере",
+    6,
+    "#29bbff",
+    "M22 51V13m-7 9 7-10 7 10M13 53 5 25l-3 9m3-9 9 5M34 53l10-28-10 5m10-5 2 9",
+    (a) => a.count++,
+  ],
+  [
+    "Огненная стрела",
+    "Цель горит ещё 2 секунды",
+    1,
+    "#ff7335",
+    "M23 56Q-1 48 13 25L16 32Q28 24 20 7Q48 23 38 47L33 51Q36 39 26 33Q26 43 23 44Z",
+    (a) => (a.fire = true),
+  ],
+  [
+    "Рикошет",
+    "Ещё один отскок от стен",
+    3,
+    "#b882ff",
+    "M6 48 22 17 42 46M30 43l12 3 2-12M6 10h36",
+    (a) => a.bounce++,
+  ],
+  [
+    "Беглый огонь",
+    "Стрельба на 25% быстрее",
+    6,
+    "#ffcc2a",
+    "M28 6 6 36h16l-3 21 24-32H28Z",
+    (a) => (a.rate *= 1.25),
+  ],
+  [
+    "Мощный выстрел",
+    "+9 урона каждой стрелой",
+    Infinity,
+    "#ff5667",
+    "M6 53 39 15M16 20 43 9l-5 27-9-13ZM17 41 6 42M17 41l1 11",
+    (a) => (a.damage += 9),
+  ],
+  [
+    "Ледяной удар",
+    "Замедляет врага на 1,5 секунды",
+    1,
+    "#28dae7",
+    "M24 7V57M17 13l7 6 7-6M17 51l7-6 7 6M4 20l40 24M4 44l40-24M6 29l8-3-1-9M35 47l-1-9 8-3M42 29l-8-3 1-9M13 47l1-9-8-3",
+    (a) => (a.frost = true),
+  ],
+  [
+    "Живучесть",
+    "+40 здоровья и лечение",
+    Infinity,
+    "#ff4a79",
+    "M24 53 6 33C-5 15 13 4 24 19 35 4 53 15 42 33Z",
+    (a) => {
+      a.max += 40;
+      a.hp = a.max;
+    },
+  ],
+  [
+    "Ядовитый лук",
+    "Яд наносит 20 урона за 4 секунды",
+    1,
+    "#87d840",
+    "M17 8h14M19 8v17L6 46q-3 8 6 8h24q9 0 6-8L29 25V8M15 34h18",
+    (a) => (a.poison = true),
+  ],
+  [
+    "Вампиризм",
+    "Верни 15% от урона при попадании",
+    2,
+    "#e34591",
+    "M24 7Q43 30 42 39a18 18 0 1 1-36 0Q5 32 24 7ZM14 39q1 7 7 8",
+    (a) => (a.drain += 0.15),
+  ],
+  [
+    "Лёгкий шаг",
+    "Скорость +18%, рывок на 20% чаще",
+    2,
+    "#3ddaa4",
+    "M4 18h17M5 28h10M4 38h7M29 11l14 7-12 21 5 13H10Q7 44 20 41Z",
+    (a) => {
+      a.speed *= 1.18;
+      a.recharge /= 1.2;
+    },
+  ],
+  [
+    "Орбита",
+    "Каждый выстрел делает два круга",
+    1,
+    "#9049fe",
+    "M15 12A22 22 0 1 1 5 41M9 10L20 11L16 22M17 33L24 25L31 33L24 40Z",
+    (a) => (a.orbit = true),
+  ],
+  ["Молния", "Разряд на соседнюю цель", 5, "#347fff", "M28 7L7 35H23L18 55L43 25H27Z", (a) => a.chain++],
+  [
+    "Разрывные",
+    "Взрыв при попадании",
+    4,
+    "#ff6428",
+    "M24 7L28 21L44 16L36 31L46 42L30 40L23 56L17 40L2 43L12 30L5 17L20 22Z",
+    (a) => a.blast++,
+  ],
+  [
+    "Наведение",
+    "Стрелы доворачивают к цели",
+    4,
+    "#14bfa5",
+    "M23 13a18 18 0 1 0 2 0ZM24 6v14m0 22v14M0 31h14m20 0h14",
+    (a) => a.seek++,
+  ],
+  [
+    "Пробитие",
+    "Стрела пронзает ещё одну цель",
+    6,
+    "#5788fb",
+    "M24 54V8L13 22M24 8L35 22M6 32H15M33 32H42M6 42H15M33 42H42",
+    (a) => a.pierce++,
+  ],
+  [
+    "Шрапнель",
+    "При ударе вылетают осколки",
+    4,
+    "#ff9034",
+    "M24 55V35M24 8V22M11 28L2 18M37 28L46 18M12 41L4 48M36 41L44 48",
+    (a) => a.split++,
+  ],
+  [
+    "Нова",
+    "Рывок выпускает кольцо стрел",
+    5,
+    "#bc49eb",
+    "M4 31H44M24 10V52M9 16L39 46M9 46L39 16M14 10H24V20",
+    (a) => a.nova++,
+  ],
+  [
+    "Снайпер",
+    "Чаще криты и выше их урон",
+    Infinity,
+    "#f04970",
+    "M24 7L30 23L46 24L33 35L37 53L24 43L10 53L15 35L2 24L18 23Z",
+    (a) => {
+      a.crit = Math.min(0.8, a.crit + 0.08);
+      a.critPower += 0.45;
+    },
+  ],
+  [
+    "Фантом",
+    "Спутник стреляет в ближайшего",
+    4,
+    "#7560ff",
+    "M6 50V26a18 18 0 1 1 36 0V50L34 44L24 52L14 44ZM17 26V32M31 26V32",
+    (a) => a.pets++,
+  ],
+  [
+    "Ураган",
+    "После убийства — град стрел",
+    4,
+    "#2ab1e2",
+    "M5 22Q20 11 42 17M6 33Q20 21 41 27M12 41Q23 34 36 37M20 50L29 48",
+    (a) => a.storm++,
+  ],
+  [
+    "Барьер",
+    "Щит отражает вражескую стрелу",
+    4,
+    "#24b2ce",
+    "M24 8L43 16V31Q40 46 24 54Q8 46 5 31V16ZM15 30L22 37L34 23",
+    (a) => {
+      a.guard++;
+      a.shield = a.guard;
+    },
+  ],
+  [
+    "Тяжёлая стрела",
+    "+6 урона и рост до ×2,4",
+    Infinity,
+    "#ed8240",
+    "M24 7L43 34L29 29L29 53H19V29L5 34Z",
+    (a) => {
+      a.size = Math.min(2.4, a.size + 0.22);
+      a.damage += 6;
+    },
+  ],
+  [
+    "Бумеранг",
+    "Стрелы летят обратно к тебе",
+    1,
+    "#e33991",
+    "M8 46H28A15 15 0 0 0 28 16H7L17 6M7 16L17 26",
+    (a) => (a.returning = true),
+  ],
+  [
+    "Вихрь",
+    "Попадания стягивают врагов",
+    4,
+    "#673cff",
+    "M43 32A19 19 0 1 1 24 13A13 13 0 1 1 11 26A8 8 0 1 1 22 34",
+    (a) => a.vortex++,
+  ],
+  [
+    "Инферно",
+    "Огонь сильнее на 12 урона/с",
+    Infinity,
+    "#fc5b2b",
+    "M10 44Q0 21 24 6Q24 21 39 27Q47 47 24 54Q31 42 21 34Q14 39 16 49Z",
+    (a) => (a.heat += 12),
+    (a) => a.fire,
+  ],
+  [
+    "Спутники",
+    "Урон орбиты и фантомов +35%",
+    Infinity,
+    "#7349dd",
+    "M5 31H43M24 12V50M9 17L39 45M9 45L39 17",
+    (a) => (a.satellitePower += 0.35),
+    (a) => a.orbit || a.pets,
+  ],
+  [
+    "Крест",
+    "Стрелы в обе стороны",
+    1,
+    "#329ed8",
+    "M3 32H45M3 32L13 22M3 32L13 42M45 32L35 22M45 32L35 42",
+    (a) => (a.sides = true),
+  ],
+  [
+    "Дуплет",
+    "Повтор залпа через 0,16 с",
+    1,
+    "#fd8833",
+    "M12 52V10L3 20M12 10L21 20M35 52V10L26 20M35 10L44 20",
+    (a) => (a.echo = true),
+  ],
+  [
+    "Залп в спину",
+    "Ещё одна стрела назад",
+    1,
+    "#1099ae",
+    "M24 8V54L10 40M24 54L38 40",
+    (a) => (a.rear = true),
+  ],
+  [
+    "Поток",
+    "Скорость стрел и орбиты +20%",
+    3,
+    "#1ebaa1",
+    "M4 13L20 31L4 49M24 13L40 31L24 49",
+    (a) => (a.velocity += 0.2),
+  ],
+  [
+    "Ледокол",
+    "Крит по замедленным целям ×1,6",
+    1,
+    "#358ded",
+    "M3 32L23 7L45 32L23 54ZM23 7L14 28L30 32L23 54",
+    (a) => (a.shatter = true),
+    (a) => a.frost,
+  ],
+  [
+    "Детонация",
+    "Поджог яда вызывает взрыв",
+    1,
+    "#de5489",
+    "M24 7L31 23L45 20L37 35L40 51L24 43L8 51L12 34L2 20L18 23Z",
+    (a) => (a.ignite = true),
+    (a) => a.fire && a.poison,
+  ],
+  [
+    "Замыкание",
+    "Цепь бьёт ещё раз по первой цели",
+    1,
+    "#9957f7",
+    "M6 38Q0 10 28 12L19 5M28 12L19 20M42 25Q48 52 21 51L29 43M21 51L29 58",
+    (a) => (a.loop = true),
+    (a) => a.chain > 0,
+  ],
+  [
+    "Охотник",
+    "Последние 20% HP снимает крит",
+    1,
+    "#ec4f61",
+    "M24 8V54M2 32H46M7 16L42 48M7 48L42 16",
+    (a) => (a.execute = true),
+  ],
+  [
+    "Гравитация",
+    "Орбита подтягивает врагов",
+    1,
+    "#9846ff",
+    "M36 16A21 21 0 1 0 42 39M25 25L42 16V35",
+    (a) => (a.gravity = true),
+    (a) => a.orbit,
+  ],
+  [
+    "Закалка",
+    "После рывка ещё 0,6 с защиты",
+    1,
+    "#279ebe",
+    "M4 14L24 8L44 14V32L24 54L4 32ZM14 26L21 33L33 19",
+    (a) => (a.phase = true),
+  ],
+  [
+    "Импульс",
+    "Каждый 4-й залп вдвое мощнее",
+    1,
+    "#f49b26",
+    "M9 49L24 7L39 49L24 38Z",
+    (a) => (a.pulseShot = true),
+  ],
+  [
+    "Раскол",
+    "Взрывы оставляют осколки",
+    1,
+    "#ed5838",
+    "M24 9V21M8 16L15 25M42 16L33 25M7 39L16 34M32 34L42 39M24 42V54",
+    (a) => (a.bust = true),
+    (a) => a.blast > 0,
+  ],
+  [
+    "Жаростойкость",
+    "Лава наносит на 75% меньше урона",
+    1,
+    "#e96526",
+    "M24 7L42 15V31Q40 44 24 55Q7 44 6 31V15ZM24 20L17 37H31Z",
+    (a) => (a.boots = true),
+  ],
+  [
+    "Охота на драконов",
+    "+60% урона драконам",
+    1,
+    "#ef6c43",
+    "M3 28L16 32L9 10L24 20L39 10L32 32L45 28L24 54Z",
+    (a) => (a.bane = true),
+  ],
+  [
+    "Чешуя",
+    "Вдвое меньше урона от драконов",
+    1,
+    "#dc9229",
+    "M5 10H43L24 33ZM5 30L24 51L43 30",
+    (a) => (a.scales = true),
+    (a) => a.dragons > 0,
+  ],
+  [
+    "Дальний бой",
+    "+45% урона дальше 350 шагов",
+    1,
+    "#2aa8e0",
+    "M6 48L42 12M14 12H42V40M6 28L23 45",
+    (a) => (a.range = true),
+  ],
+  [
+    "Дуэлянт",
+    "+33% урона вплотную",
+    1,
+    "#ed6e36",
+    "M6 10L42 52M42 10L6 52M3 36L19 52M45 36L29 52",
+    (a) => (a.duelist = true),
+  ],
+  [
+    "Берсерк",
+    "+45% урона при HP ниже 40%",
+    1,
+    "#ce3564",
+    "M7 9L24 23L41 9L36 42L24 54L12 42ZM14 26L21 33M34 26L27 33",
+    (a) => (a.frenzy = true),
+  ],
+  [
+    "Доспехи",
+    "Снижение урона от попаданий на 9%",
+    3,
+    "#677ac7",
+    "M16 8L24 19L32 8L46 16L38 27V52H10V27L2 16Z",
+    (a) => (a.armor = (a.armor || 0) + 0.09),
+  ],
+  [
+    "Последний рубеж",
+    "При низком HP защита на 2 с",
+    1,
+    "#8664ff",
+    "M24 6L43 15L38 42L24 55L10 42L5 15ZM24 21V39M15 30H33",
+    (a) => {
+      a.lastStand = true;
+      a.wardTime = -12;
+    },
+  ],
+  [
+    "Преследование",
+    "Убийство возвращает рывок",
+    1,
+    "#31ba99",
+    "M5 10L22 30L5 50M24 10L41 30L24 50",
+    (a) => (a.refresh = true),
+  ],
+  [
+    "Эхо льда",
+    "Ледяной удар замедляет врагов рядом",
+    1,
+    "#48c1f2",
+    "M5 13L43 47M5 47L43 13M24 6V55M3 30H45",
+    (a) => (a.iceRing = true),
+    (a) => a.frost,
+  ],
+  [
+    "Раскалённый лук",
+    "Стрелы над лавой получают +60% урона",
+    1,
+    "#fb7539",
+    "M24 6Q42 22 42 38A18 18 0 1 1 6 38Q6 29 16 21L18 33Z",
+    (a) => (a.magma = true),
+  ],
+  [
+    "Разряд щита",
+    "Отражение вызывает залп по кругу",
+    1,
+    "#467ffd",
+    "M5 14L24 6L43 14V34L24 54L5 34ZM27 17L17 32H27L22 42",
+    (a) => (a.shockGuard = true),
+    (a) => a.guard > 0,
+  ],
+];
+// Weight applies to individual cards. Prerequisites keep combo upgrades out until they work.
+const tiers = [
+  { name: "Обычная", color: "#46ac83", weight: 12 },
+  { name: "Редкая", color: "#2686e9", weight: 6 },
+  { name: "Эпическая", color: "#a849f4", weight: 2.6 },
+  { name: "Легендарная", color: "#f69417", weight: 0.95 },
+];
+const rarityByIndex = [
+  1, 0, 1, 0, 0, 0, 0, 0, 2, 0, 2, 2, 1, 2, 1, 1, 1, 0, 2, 2, 2, 0, 2, 2, 1, 1, 1, 3, 0, 0, 2, 3, 3, 2, 2, 1,
+  2, 3, 0, 1, 1, 0, 0, 1, 1, 2, 2, 2, 1, 3,
+];
+for (const [i, u] of upgrades.entries()) u.tier = rarityByIndex[i];
+function rollUpgrade(pool) {
+  const weight = (u) => tiers[u.tier].weight;
+  let roll = Math.random() * pool.reduce((n, u) => n + weight(u), 0);
+  return pool.find((u) => (roll -= weight(u)) <= 0) || pool.at(-1);
+}
+function bodyScale(a) {
+  return (a.id ? 1.46 : 1.24) + Math.min(0.62, Math.max(0, a.level - 1) * 0.056);
+}
+const names = [
+  "Raven",
+  "Искра",
+  "Kaito",
+  "Буря",
+  "Лис",
+  "Falcon",
+  "Гроза",
+  "Echo",
+  "Руна",
+  "Finn",
+  "Вихрь",
+  "Тень",
+  "Astra",
+];
+const colors = [
+  "#fc263d",
+  "#3287fa",
+  "#9749ee",
+  "#ff9425",
+  "#16afa7",
+  "#ef498e",
+  "#5773ca",
+  "#078b6b",
+  "#7c57df",
+  "#e87531",
+  "#4984ff",
+  "#b74eaf",
+  "#4bb5c8",
+  "#636678",
+];
+const CAPACITY = 14;
+const nests = [
+  { x: 325, y: 800 },
+  { x: 1915, y: 800 },
+  { x: 1120, y: 253 },
+];
+const bridges = [320, 800, 1280];
+const riverX = (y, side) =>
+  side ? W - riverX(y, 0) : 653 + 28 * Math.sin(y * 0.011) + 26 * Math.cos(y * 0.005);
+const bridgeAt = (y) => bridges.some((center) => Math.abs(center - y) <= 68);
+const lava = (x, y) => !bridgeAt(y) && Math.abs(Math.min(x, W - x) - riverX(y, 0)) < 72;
+const neutral = { x: 0, y: 0, id: -1, name: "Лава", skills: {}, hp: 0, kills: 0 };
+const idleInput = () => ({ x: 0, y: 0, aim: 0, fire: false, dash: false });
+const blocks = [];
+// Mirrored groups leave an open crossing at the centre.
+for (const flipX of [false, true])
+  for (const flipY of [false, true]) {
+    for (const [x, y, w, h, crate] of [
+      [130, 212, 182, 58],
+      [352, 374, 62, 132],
+      [411, 374, 60, 60, 1],
+      [880, 396, 63, 131],
+      [935, 470, 86, 57],
+      [474, 594, 66, 66, 1],
+      [140, 595, 66, 66, 1],
+      [72, 760, 86, 40],
+      [784, 672, 58, 58, 1],
+    ]) {
+      blocks.push({ x: flipX ? W - x - w : x, y: flipY ? H - y - h : y, w, h, crate });
+    }
+  }
+blocks.push(
+  { x: 1088, y: 1404, w: 64, h: 64, crate: 1 },
+  { x: 1056, y: 1102, w: 128, h: 56 },
+  { x: 1210, y: 1310, w: 60, h: 60, crate: 1 },
+);
+function overlap(x, y, r, b) {
+  return x + r > b.x && x - r < b.x + b.w && y + r > b.y && y - r < b.y + b.h;
+}
+function clearShot(a, b) {
+  const dx = b.x - a.x || 0.001,
+    dy = b.y - a.y || 0.001;
+  for (const wall of blocks) {
+    const l = (wall.x - a.x) / dx,
+      r = (wall.x + wall.w - a.x) / dx;
+    const t = (wall.y - a.y) / dy,
+      d = (wall.y + wall.h - a.y) / dy;
+    if (Math.max(0, Math.min(l, r), Math.min(t, d)) <= Math.min(1, Math.max(l, r), Math.max(t, d)))
+      return false;
+  }
+  return true;
+}
+class Match {
+  constructor(name, sound) {
+    this.sound = sound;
+    this.time = 0;
+    this.list = [];
+    this.drops = [];
+    this.shots = [];
+    this.fx = [];
+    this.network = false;
+    this.hazards = [];
+    this.threat = 1;
+    this.nextWave = 0;
+    this.hero = this.spawn(0, name);
+    this.choices = [];
+    this.pending = 0;
+    this.combo = this.bestCombo = this.comboTime = this.shake = 0;
+    this.pulse = 0;
+    this.over = false;
+    for (let i = 1; i <= names.length; i++) this.spawn(i, names[i - 1]);
+    nests.forEach((nest, i) => {
+      const d = this.spawn(CAPACITY + i, ["Уголь", "Магма", "Рокот"][i]);
+      Object.assign(d, nest, {
+        dragon: true,
+        color: ["#de4932", "#914cce", "#227eaa"][i],
+        hp: 1200,
+        max: 1200,
+        immune: 0,
+        delay: 1,
+        damage: 24,
+        velocity: 0.85,
+        stance: 0,
+      });
+    });
+    while (this.drops.length < 125) {
+      const p = this.place();
+      if (dist(p, this.hero) > 170 && !this.drops.some((d) => dist(d, p) < 42))
+        this.drop(p, this.drops.length < 10 ? "heart" : "gem");
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = (i * TAU) / 7;
+      this.drop({ x: W / 2 + Math.cos(a) * 110, y: H / 2 + Math.sin(a) * 110 }, "gem");
+    }
+  }
+  place(safe = 0) {
+    for (let i = 0; ; i++) {
+      const p = { x: rand(44, W - 44), y: rand(44, H - 44) };
+      if (
+        lava(p.x, p.y) ||
+        nests.some((d) => dist(d, p) < (safe ? 215 : 85)) ||
+        blocks.some((b) => overlap(p.x, p.y, 31, b))
+      )
+        continue;
+      if (safe && i < 100 && this.list.some((a) => a.hp > 0 && dist(a, p) < (a.id ? safe : 340))) continue;
+      return p;
+    }
+  }
+  spawn(id, name) {
+    const a = {
+      id,
+      slot: this.list.length,
+      trophies: 0,
+      choices: [],
+      pending: 0,
+      version: 0,
+      combo: 0,
+      comboTime: 0,
+      bestCombo: 0,
+      pulse: 0,
+      shake: 0,
+      huntTimer: 3,
+      input: idleInput(),
+      deaths: 0,
+      dragons: 0,
+      evade: 0,
+      evadeWait: 0,
+      healBudget: 18,
+      wardTime: 0,
+      name,
+      color: colors[id],
+      ...(id ? this.place(220) : { x: W / 2, y: H / 2 }),
+      max: id ? 170 : 155,
+      hp: id ? 170 : 155,
+      kills: 0,
+      level: 1,
+      xp: 0,
+      next: id ? 9 : 16,
+      skills: {},
+      count: 1,
+      velocity: id && id % 3 === 2 ? 1.16 : 1,
+      shotsFired: 0,
+      echoWait: 0,
+      gravityWait: 0,
+      // Bots alternate between close pursuit, flanking and long shots.
+      stance: id % 3,
+      damage: id ? (id % 3 === 2 ? 23 : 19) : 30,
+      rate: id ? (id % 3 === 2 ? 1.06 : 1.34) : 2.8,
+      speed: id ? (id % 3 === 0 ? rand(157, 178) : rand(128, 154)) : 220,
+      returning: false,
+      vortex: 0,
+      heat: 9,
+      satellitePower: 1,
+      orbit: false,
+      chain: 0,
+      blast: 0,
+      seek: 0,
+      pierce: 0,
+      split: 0,
+      nova: 0,
+      pets: 0,
+      storm: 0,
+      guard: 0,
+      shield: 0,
+      shieldTimer: 0,
+      petTimer: 0,
+      size: 1,
+      crit: 0.12,
+      critPower: 1.8,
+      shoveX: 0,
+      shoveY: 0,
+
+      recoil: 0,
+      trail: 0,
+      bounce: 0,
+      drain: 0,
+      aim: 0,
+      vx: 0,
+      vy: 0,
+      walk: 0,
+      delay: id ? 1 : 0,
+      immune: id ? 1 : 2,
+      dash: 0,
+      dashWait: 0,
+      recharge: 3,
+      flash: 0,
+      rest: 0,
+      brain: 0,
+      slow: 0,
+      burn: 0,
+      venom: 0,
+      turn: pick([-1, 1]),
+    };
+    this.list.push(a);
+    return a;
+  }
+  replaceSlot(slot, human, name) {
+    const old = this.list[slot];
+    const a = this.spawn(human ? 0 : slot, name || names[slot - 1]);
+    this.list.pop();
+    const p = this.place(205);
+    Object.assign(a, p, { slot, color: colors[slot], immune: 2.3 });
+    this.list[slot] = a;
+    this.shots = this.shots.filter((s) => s.owner !== old);
+    for (const b of this.list) {
+      if (b.enemy === old) b.enemy = null;
+      if (b.attacker === old) b.attacker = null;
+      if (b.burner === old) b.burn = 0;
+      if (b.poisoner === old) b.venom = 0;
+    }
+    return a;
+  }
+  cue(a, key, n = 0) {
+    if (!a.id) this.sound(key, n, a.slot);
+  }
+  get choices() {
+    return this.hero.choices;
+  }
+  set choices(value) {
+    this.hero.choices = value;
+  }
+  get pending() {
+    return this.hero.pending;
+  }
+  set pending(value) {
+    this.hero.pending = value;
+  }
+  get combo() {
+    return this.hero.combo;
+  }
+  set combo(value) {
+    this.hero.combo = value;
+  }
+  get bestCombo() {
+    return this.hero.bestCombo;
+  }
+  set bestCombo(value) {
+    this.hero.bestCombo = value;
+  }
+  get comboTime() {
+    return this.hero.comboTime;
+  }
+  set comboTime(value) {
+    this.hero.comboTime = value;
+  }
+  get shake() {
+    return this.hero.shake;
+  }
+  set shake(value) {
+    this.hero.shake = value;
+  }
+  get pulse() {
+    return this.hero.pulse;
+  }
+  set pulse(value) {
+    this.hero.pulse = value;
+  }
+  drop(p, type) {
+    if (lava(p.x, p.y)) return;
+    if (this.drops.length >= 210) this.drops.shift();
+    this.drops.push({ x: p.x, y: p.y, type, phase: rand(0, TAU) });
+  }
+  burst(p, color, n = 8) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, TAU),
+        v = rand(30, 165);
+      this.fx.push({
+        x: p.x,
+        y: p.y,
+        dx: Math.cos(a) * v,
+        dy: Math.sin(a) * v,
+        life: rand(0.16, 0.42),
+        color,
+      });
+    }
+  }
+  label(p, text, color) {
+    this.fx.push({ x: p.x, y: p.y - 42, dx: 0, dy: -54, life: 0.8, text, color });
+  }
+  heal(a, n) {
+    a.hp = Math.min(a.max, a.hp + n);
+  }
+  earn(a, n) {
+    if (a.hp <= 0) return;
+    if (a.dragon || a === neutral) return;
+    a.xp += n;
+    if (a.id && a.xp >= a.next) {
+      a.xp -= a.next;
+      a.level++;
+      a.next += 3;
+      a.damage += 1.4;
+      a.max += 14;
+      a.hp += 14;
+      this.heal(a, 14);
+      if (a.level === 3) {
+        if (a.stance === 0) a.rear = true;
+        if (a.stance === 1) a.bounce = 1;
+        if (a.stance === 2) a.pierce = 1;
+      }
+      if (a.level === 5) {
+        if (a.stance === 2) a.pulseShot = true;
+        else a.count = 2;
+      }
+    }
+  }
+  offer(a = this.hero) {
+    if (this.over) return;
+    while (a.xp >= a.next) {
+      a.xp -= a.next;
+      a.level++;
+      a.hp = Math.min(a.max, a.hp + 10);
+      a.next = Math.round(16 + 6 * Math.sqrt(a.level - 1) + Math.min(16, a.level - 1));
+      a.pending++;
+      a.max += 8;
+      if (a.hp > 0) this.heal(a, 24);
+      this.cue(a, "level");
+    }
+    if (!a.pending || a.choices.length) return;
+    a.version++;
+    const trophy = a.trophies > 0;
+    if (trophy) a.trophies--;
+    const available = upgrades.filter((u) => (a.skills[u[0]] || 0) < u[2] && (!u[6] || u[6](a)));
+    // Introduce the trajectory on the first draft. Every fifth level guarantees a rare or better.
+    while (a.choices.length < 3) {
+      const premium = available.filter((u) => u.tier >= (trophy ? 2 : 1));
+      const pool = !a.choices.length && (trophy || a.level % 5 === 0) && premium.length ? premium : available;
+      const card = !a.choices.length && a.level === 2 && !a.orbit ? upgrades[10] : rollUpgrade(pool);
+      a.choices.push(card);
+      available.splice(available.indexOf(card), 1);
+    }
+  }
+  choose(i, a = this.hero) {
+    const u = a.choices[i];
+    if (!u || a.hp <= 0) return;
+    a.skills[u[0]] = (a.skills[u[0]] || 0) + 1;
+    u[5](a);
+    a.version++;
+    a.pending--;
+    a.choices = [];
+    this.burst(a, "#ffeb64", 22);
+    this.offer(a);
+  }
+  ring(p, r, color) {
+    this.fx.push({ x: p.x, y: p.y - 5, dx: 0, dy: 0, life: 0.27, r, color });
+  }
+  impact(target, by, n, dir, critical, secondary) {
+    const big = critical || target.hp <= 0;
+    const power = secondary ? 110 : big ? 360 : 222;
+    target.shoveX = Math.cos(dir) * power;
+    target.shoveY = Math.sin(dir) * power;
+    by.combo++;
+    by.comboTime = 1.65;
+    by.bestCombo = Math.max(by.bestCombo, by.combo);
+    by.shake = Math.max(by.shake, big ? 5 : secondary ? 1.4 : 2.7);
+    by.pulse = 0.115;
+    const color = critical ? "#ffcd26" : secondary ? "#83ffff" : "#fff7c0";
+    this.ring(target, big ? 56 : 36, color);
+    this.cue(by, critical ? "crit" : "hit", by.combo);
+    for (let i = 0; i < (big ? 13 : 7); i++) {
+      const angle = dir + rand(-1.6, 1.6),
+        speed = rand(110, 410);
+      this.fx.push({
+        x: target.x,
+        y: target.y - 10,
+        dx: Math.cos(angle) * speed,
+        dy: Math.sin(angle) * speed,
+        life: rand(0.09, 0.21),
+        spark: true,
+        color: i % 2 ? color : "#ff8a17",
+      });
+    }
+    const sign = by.combo % 2 ? 1 : -1;
+    this.fx.push({
+      x: target.x + sign * 25,
+      y: target.y - 25,
+      dx: sign * rand(20, 62),
+      dy: -164,
+      life: 0.64,
+      text: (critical ? "✦ " : "") + Math.ceil(n),
+      color: critical ? "#ffdf36" : secondary ? "#80ffff" : "white",
+      size: critical ? 36 : secondary ? 21 : 28,
+    });
+  }
+  get comboBonus() {
+    return Math.min(30, this.combo * 3);
+  }
+  hit(target, by, n, direct = false, dir = angle(by, target), secondary = false) {
+    if (target.immune > 0 || target.dash > 0 || target.hp <= 0 || this.over) return;
+    if (direct && by.id && !target.id) {
+      // A single volley should not instantly remove a player at point blank.
+      if (target.grace > 0) return;
+      target.grace = 0.34;
+    }
+    if (!Number.isFinite(n) || n <= 0) return;
+    const critical = direct && !by.id && Math.random() < by.crit;
+    if (target.dragon && by.id) return;
+    if (target.dragon && by.bane) n *= 1.6;
+    if (direct && by.range && dist(by, target) > 350) n *= 1.45;
+    if (direct && by.duelist && dist(by, target) < 165) n *= 1.33;
+    if (direct && by.frenzy && by.hp < by.max * 0.4) n *= 1.45;
+    if (direct && target.armor) n *= 1 - target.armor;
+    if (target.wardTime > 0) n *= 0.45;
+    if (!target.id && by.id && !by.dragon && target.level + 3 < this.threat) {
+      // Late entrants face the same enemies, with less burst from high-tier bots.
+      n *= Math.max(0.45, (target.level + 6) / (this.threat + 4));
+    }
+    if (by.dragon && target.scales) n *= 0.5;
+    if (target.dragon && target.hp < target.max * 0.4) n *= 0.82;
+    if (target.elite && secondary) n *= 0.68;
+    if (direct && !by.id) n *= 1 + Math.min(0.3, by.combo * 0.03);
+    if (critical) {
+      n *= by.critPower;
+      if (by.shatter && target.slow > 0) n *= 1.6;
+      if (!target.dragon && by.execute && target.hp - n <= target.max * 0.2) n = Math.max(n, target.hp);
+    }
+    const dealt = Math.min(n, target.hp);
+    target.trail = Math.max(target.trail, target.hp);
+    target.hp -= n;
+    target.rest = 4;
+    if (target.dragon) target.attacker = by;
+    if (direct) {
+      target.flash = 0.12;
+      if (by.fire) {
+        target.burn = 2;
+        target.burner = by;
+      }
+      if (by.poison) {
+        target.venom = 4;
+        target.poisoner = by;
+      }
+      if (by.frost) target.slow = 1.5;
+      if (by.drain && by.hp > 0) {
+        const amount = Math.min(by.healBudget, dealt * by.drain);
+        this.heal(by, amount);
+        by.healBudget -= amount;
+      }
+      this.burst(target, by.frost ? "#a8feff" : "#fff7c0", 7);
+      if (!by.id) this.impact(target, by, n, dir, critical, secondary);
+      if (!target.id) {
+        this.cue(target, "hurt");
+        this.label(target, "−" + Math.round(n), "#ff8b79");
+      }
+    }
+    if (target.hp > 0) {
+      if (target.lastStand && target.hp < target.max * 0.25 && target.wardTime <= -12) target.wardTime = 2;
+      return;
+    }
+    target.hp = 0;
+    target.respawn = target.dragon ? 34 : target.id ? 2.45 : 4;
+    target.deaths++;
+    target.finisher = by.name;
+    target.input = idleInput();
+    by.kills++;
+    this.earn(
+      by,
+      target.dragon ? Math.max(42, by.next + 18) : by.id ? 5 : target.elite ? 10 : !target.id ? 12 : 3,
+    );
+    if (by.hp > 0) this.heal(by, target.dragon ? 60 : by.id ? 26 : 6);
+    this.burst(target, target.color, 24);
+    if (target.dragon) {
+      by.dragons++;
+      if (by.hp > 0) by.trophies++;
+      this.label(target, "+" + Math.max(42, by.next + 18) + " XP", "#ffe66d");
+      this.ring(target, 148, "#ff8627");
+    }
+    for (let i = 0; i < (target.dragon ? 14 : 3); i++) {
+      let p = {
+        x: clamp(target.x + rand(-43, 43), 18, W - 18),
+        y: clamp(target.y + rand(-43, 43), 18, H - 18),
+      };
+      if (blocks.some((b) => overlap(p.x, p.y, 14, b))) p = target;
+      this.drop(p, i === 2 && Math.random() < 0.22 ? "heart" : "gem");
+    }
+    if (!by.id) {
+      by.shake = 6;
+      if (by.refresh) by.dashWait = 0;
+      this.ring(target, 76, "#ffd437");
+      if (by.storm) this.volley(by, target, 8 + 4 * by.storm, 0.6);
+      this.cue(by, "kill");
+      this.label(by, "+1  •  " + target.name, "#ffe354");
+    }
+    if (!target.id) {
+      this.cue(target, "loss");
+      if (!this.network) {
+        this.over = true;
+        this.finisher = by.name;
+      }
+    }
+  }
+  launch(owner, origin, dir, power = 1, secondary = false) {
+    const speed = (owner.id ? 430 : 715) * owner.velocity;
+    const orbit = owner.orbit && !secondary;
+    const spin = orbit
+      ? { dir, angle: 0, rotation: 1, radius: 36, lap: 0, rate: 4.85 * owner.velocity }
+      : null;
+    this.shots.push({
+      owner,
+      x: origin.x,
+      y: origin.y,
+      dx: Math.cos(dir) * speed,
+      dy: Math.sin(dir) * speed,
+      spin,
+      speed,
+      ttl: spin ? Infinity : secondary ? 0.73 : 1.55,
+      bounces: secondary ? 0 : owner.bounce,
+      pierce: secondary ? 0 : owner.pierce,
+      power,
+      secondary,
+      seen: new Set(),
+    });
+  }
+  shoot(a) {
+    a.delay = 1 / a.rate;
+    a.shotsFired++;
+    const power = a.pulseShot && a.shotsFired % 4 === 0 ? 2 : 1;
+    this.salvo(a, power);
+    if (a.echo) {
+      a.echoWait = Math.min(0.16, a.delay * 0.5);
+      a.echoPower = power * 0.7;
+    }
+  }
+  salvo(a, power) {
+    a.recoil = 0.115;
+    if (!a.id) this.cue(a, "arrow");
+    const spread = a.orbit ? Math.min(0.7, TAU / (a.count + 1)) : 0.14;
+    for (let i = 0; i < a.count; i++) this.launch(a, a, a.aim + (i - (a.count - 1) / 2) * spread, power);
+    if (a.rear) this.launch(a, a, a.aim + Math.PI, power);
+    if (a.sides) for (const d of [-1, 1]) this.launch(a, a, a.aim + (d * Math.PI) / 2, power);
+  }
+  volley(a, p, count, power) {
+    for (let i = 0; i < count; i++) this.launch(a, p, (TAU * i) / count, power, true);
+  }
+  nearest(p, limit, skip, owner = this.hero) {
+    let best = null;
+    for (const a of this.list) {
+      if (a === owner || a.hp <= 0 || a.immune > 0 || skip?.has(a)) continue;
+      const r = dist(p, a);
+      if (r < limit && clearShot(p, a)) {
+        limit = r;
+        best = a;
+      }
+    }
+    return best;
+  }
+  satellite(i, a = this.hero) {
+    const dir = -this.time * 1.65 + (i * TAU) / a.pets;
+    return { x: a.x + Math.cos(dir) * 73, y: a.y + Math.sin(dir) * 73, dir };
+  }
+  companions(dt, a = this.hero) {
+    if (a.hp <= 0) return;
+    if (a.shield < a.guard && (a.shieldTimer -= dt) <= 0) {
+      a.shield++;
+      a.shieldTimer = 6;
+    }
+    if (a.echoWait > 0 && (a.echoWait -= dt) <= 0) this.salvo(a, a.echoPower);
+    if (a.gravity && (a.gravityWait -= dt) <= 0 && this.shots.some((s) => s.owner === a && s.spin)) {
+      a.gravityWait = 0.14;
+      for (const b of this.list) {
+        if (b === a || b.dragon || b.hp <= 0 || dist(a, b) > 285 || !clearShot(a, b)) continue;
+        const force = clamp((dist(a, b) - 145) * 6, -300, 540);
+        b.shoveX += Math.cos(angle(b, a)) * force;
+        b.shoveY += Math.sin(angle(b, a)) * force;
+      }
+    }
+    if (a.pets && (a.petTimer -= dt) <= 0) {
+      a.petTimer = 0.85;
+      for (let i = 0; i < a.pets; i++) {
+        const p = this.satellite(i, a),
+          enemy = this.nearest(p, 465, null, a);
+        if (enemy && clearShot(a, p)) {
+          this.launch(a, p, angle(p, enemy), 0.68 * a.satellitePower, true);
+          this.shots.at(-1).assist = true;
+        }
+      }
+    }
+  }
+  proc(s, target) {
+    const a = s.owner;
+    if (a.id || (s.secondary && !s.assist)) return;
+    const dir = Math.atan2(s.dy, s.dx);
+    for (let i = 0; i < a.split * 2; i++) {
+      this.launch(a, target, dir + (i % 2 ? 1 : -1) * (0.5 + Math.floor(i / 2) * 0.42), 0.43, true);
+      this.shots.at(-1).seen.add(target);
+    }
+    if (a.iceRing) {
+      this.ring(target, 124, "#67eaff");
+      for (const b of this.list)
+        if (b !== a && b.hp > 0 && dist(b, target) < 124 && clearShot(b, target)) b.slow = 1.6;
+    }
+    if (a.vortex) {
+      this.ring(target, 124, "#ae83ff");
+      for (const b of this.list) {
+        if (
+          b === a ||
+          b.dragon ||
+          b === target ||
+          b.hp <= 0 ||
+          dist(b, target) > 230 ||
+          !clearShot(b, target)
+        )
+          continue;
+        const force = Math.min(dist(b, target) * 10, 460 + a.vortex * 205);
+        b.shoveX = Math.cos(angle(b, target)) * force;
+        b.shoveY = Math.sin(angle(b, target)) * force;
+      }
+    }
+    if (a.blast || (a.ignite && target.venom > 0 && target.burn > 0)) {
+      const detonate = a.ignite && target.venom > 0 && target.burn > 0;
+      const r = 100 + a.blast * 26 + (detonate ? 54 : 0);
+      if (detonate) this.hit(target, a, a.damage * 0.42, true, dir, true);
+      if (a.bust)
+        for (let k = 0; k < 6; k++) {
+          this.launch(a, target, (k * TAU) / 6, 0.39, true);
+          this.shots.at(-1).seen.add(target);
+        }
+      this.ring(target, r, "#ff8822");
+      for (const b of this.list) {
+        if (b !== a && b !== target && b.hp > 0 && dist(b, target) < r && clearShot(target, b))
+          this.hit(
+            b,
+            a,
+            a.damage * s.power * (0.42 + 0.12 * a.blast + (detonate ? 0.33 : 0)),
+            true,
+            angle(target, b),
+            true,
+          );
+      }
+    }
+    let from = target;
+    const chained = new Set([target]);
+    for (let j = 0; j < a.chain; j++) {
+      const to = this.nearest(from, 290, chained, a);
+      if (!to) break;
+      this.fx.push({
+        x: from.x,
+        y: from.y,
+        dx: 0,
+        dy: 0,
+        to: { x: to.x, y: to.y },
+        life: 0.2,
+        color: "#70faff",
+      });
+      this.hit(to, a, a.damage * s.power * 0.72, true, angle(from, to), true);
+      if (a.loop && j === 0) this.hit(target, a, a.damage * 0.55, true, dir, true);
+      chained.add(to);
+      from = to;
+    }
+  }
+  turnBack(s) {
+    s.back = true;
+    s.ttl = 1.35;
+    s.bounces = 0;
+    s.seen.clear();
+  }
+  spinArrow(s, dt) {
+    const p = s.spin,
+      a = s.owner;
+    const step = p.rate * dt;
+    p.angle += step;
+    if (a.hp <= 0 || p.angle >= TAU * 2 - 1e-8) {
+      s.ttl = 0;
+      return false;
+    }
+    const lap = Math.floor(p.angle / TAU);
+    if (lap !== p.lap) {
+      p.lap = lap;
+      s.seen.clear();
+      s.pierce = a.pierce;
+      if (a.returning) p.rotation *= -1;
+    }
+    p.dir += step * p.rotation;
+    let radius = a.returning && lap ? 174 - 105 * (p.angle / TAU - 1) : 166;
+    if (a.seek) {
+      const lock = this.nearest(s, 100 + a.seek * 35, s.seen, a);
+      if (lock) radius = clamp(dist(a, lock), 75, 210 + a.seek * 14);
+    }
+    p.radius += clamp(radius - p.radius, -dt * 550, dt * 550);
+    const x = a.x + p.radius * Math.cos(p.dir),
+      y = a.y + p.radius * Math.sin(p.dir);
+    s.dx = (x - s.x) / dt;
+    s.dy = (y - s.y) / dt;
+    s.x = x;
+    s.y = y;
+    s.hidden = x < 0 || x > W || y < 0 || y > H || !clearShot(a, s);
+    if (s.hidden && s.bounces > 0 && !p.blocked) {
+      p.rotation *= -1;
+      s.bounces--;
+      p.radius *= 0.85;
+    }
+    p.blocked = s.hidden;
+    return !s.hidden;
+  }
+  arrows(dt) {
+    // Process only this step's original shots. Fragments start moving next step.
+    const count = this.shots.length;
+    for (let i = 0; i < count; i++) {
+      const s = this.shots[i];
+      s.ttl -= dt;
+      if (s.spin) {
+        if (!this.spinArrow(s, dt)) continue;
+      } else {
+        if (s.owner.returning && !s.secondary && !s.back && s.ttl < 0.86) this.turnBack(s);
+        if (s.back) {
+          if (dist(s, s.owner) < 23) {
+            s.ttl = 0;
+            continue;
+          }
+          const dir = angle(s, s.owner);
+          s.dx = Math.cos(dir) * 765;
+          s.dy = Math.sin(dir) * 765;
+        } else if (s.owner.seek && (!s.secondary || s.assist)) {
+          const b = this.nearest(s, 280, s.seen, s.owner);
+          if (b) {
+            const dir = Math.atan2(s.dy, s.dx),
+              offset = angle(s, b) - dir;
+            const turn = dt * s.owner.seek * 2.35;
+            const heading = dir + clamp(Math.atan2(Math.sin(offset), Math.cos(offset)), -turn, turn);
+            s.dx = Math.cos(heading) * s.speed;
+            s.dy = Math.sin(heading) * s.speed;
+          }
+        }
+        const x = s.x + s.dx * dt,
+          y = s.y + s.dy * dt;
+        const b = blocks.find((b) => overlap(x, y, 3, b));
+        if (x < 0 || x > W || y < 0 || y > H || b) {
+          if (s.owner.returning && !s.secondary && !s.back && s.bounces === 0) {
+            this.turnBack(s);
+            continue;
+          }
+          if (s.bounces-- <= 0) {
+            s.ttl = 0;
+            this.burst(s, "#f8e6ab", 3);
+            continue;
+          }
+          if (b ? s.x <= b.x - 3 || s.x >= b.x + b.w + 3 : x < 0 || x > W) s.dx *= -1;
+          else s.dy *= -1;
+          continue;
+        }
+        s.x = x;
+        s.y = y;
+      }
+      if (s.owner.magma && !s.heated && lava(s.x, s.y)) {
+        s.heated = true;
+        s.power *= 1.6;
+      }
+      const defender = this.list.find(
+        (d) => d !== s.owner && !d.id && d.hp > 0 && d.shield && dist(s, d) < 70 && clearShot(s, d),
+      );
+      if (defender && !s.spin && !s.reflected) {
+        s.reflected = true;
+        defender.shield--;
+        defender.shieldTimer = 6;
+        s.owner = defender;
+        s.dx *= -1.52;
+        s.dy *= -1.52;
+        s.ttl = 1;
+        s.secondary = true;
+        this.ring(defender, 72, "#8effff");
+        if (defender.shockGuard) this.volley(defender, defender, 10, 0.65);
+        this.cue(defender, "gem");
+      }
+      for (const a of this.list) {
+        if (a === s.owner || (a.dragon && s.owner.id) || a.hp <= 0 || a.dash > 0 || s.seen.has(a)) continue;
+        const radius = a.dragon
+          ? 60
+          : s.owner.dragon
+            ? 31
+            : s.owner.id
+              ? 24
+              : TARGET_RADIUS + 5 + (bodyScale(a) - 1.46) * 22 + (s.owner.size - 1) * 7;
+        if (Math.hypot(s.x - a.x, s.y - a.y + (s.owner.id ? 0 : 10)) > radius || !clearShot(s, a)) continue;
+        s.seen.add(a);
+        if (a.immune <= 0) {
+          this.hit(
+            a,
+            s.owner,
+            s.owner.damage * s.power * (s.spin ? s.owner.satellitePower * (0.72 + 0.1 * s.owner.pierce) : 1),
+            true,
+            Math.atan2(s.dy, s.dx),
+            s.secondary,
+          );
+          this.proc(s, a);
+        }
+        if (s.spin) continue;
+        if (s.pierce-- <= 0) {
+          if (s.owner.returning && !s.back && !s.secondary) {
+            this.turnBack(s);
+            s.seen.add(a);
+          } else s.ttl = 0;
+          break;
+        }
+      }
+    }
+    this.shots = this.shots.filter((s) => s.ttl > 0);
+  }
+  warning(source, p, r, damage, time) {
+    this.hazards.push({
+      x: clamp(p.x, 0, W),
+      y: clamp(p.y, 0, H),
+      r,
+      damage,
+      source,
+      t: time,
+      duration: time,
+    });
+  }
+  updateHazards(dt) {
+    for (const z of this.hazards) {
+      z.t -= dt;
+      if (z.t > 0) continue;
+      this.burst(z, "#ff9b24", 15);
+      this.ring(z, z.r, "#ff6519");
+      for (const a of this.list)
+        if (!a.dragon && a.hp > 0 && dist(a, z) < z.r) this.hit(a, z.source, z.damage, true, angle(z, a));
+    }
+    this.hazards = this.hazards.filter((z) => z.t > 0);
+  }
+  dragonMind(d) {
+    if (d.delay > 0) return;
+    const target = this.list
+      .filter(
+        (a) => !a.id && a.hp > 0 && a.immune <= 0 && (dist(a, d) < 390 || (a === d.attacker && d.rest > 0)),
+      )
+      .sort((a, b) => dist(a, d) - dist(b, d) - 8 * (a.level - b.level))[0];
+    if (!target) {
+      d.delay = 0.2;
+      return;
+    }
+    const power = target.level + Math.floor(target.kills / 9);
+    const stage = Math.min(5, Math.floor(power / 5));
+    const rage = d.hp < d.max * 0.4;
+    d.damage = 18 + power * 1.03;
+    d.velocity = 0.82 + 0.066 * stage;
+    d.delay = Math.max(1.15, 2.35 - 0.13 * stage - (rage ? 0.29 : 0));
+    d.aim = angle(d, { x: target.x + target.vx * 0.29, y: target.y + target.vy * 0.29 });
+    d.recoil = 0.2;
+    const count = 1 + Math.floor(stage / 3) + (rage ? 1 : 0);
+    for (let i = -count; i <= count; i++) this.launch(d, d, d.aim + i * 0.19, 1);
+    d.shotsFired++;
+    if (d.id === CAPACITY + 1 && d.shotsFired % 3 === 0) {
+      for (let j = 0; j < 10; j++) this.launch(d, d, d.aim + (j * TAU) / 10, 0.76);
+    }
+    if (d.id === CAPACITY + 2 && d.shotsFired % 3 === 0) {
+      for (const sign of [-1, 1])
+        this.warning(d, { x: target.x + sign * 116, y: target.y }, 73, d.damage, 1.12);
+    }
+    if ((stage >= 1 && d.shotsFired % 2 === 1) || rage || !clearShot(d, target)) {
+      this.warning(d, target, 78 + stage * 6, d.damage * 1.35, 1.12 - 0.04 * stage);
+      if (stage >= 3)
+        this.warning(
+          d,
+          { x: target.x + target.vx * 0.68, y: target.y + target.vy * 0.68 },
+          84,
+          d.damage,
+          1.27,
+        );
+    }
+  }
+  director(dt) {
+    // Escalation follows the strongest live contender. A death never heals a surviving NPC.
+    this.threat = Math.max(
+      1,
+      ...this.list
+        .filter((a) => !a.id && a.hp > 0)
+        .map((a) => a.level + Math.min(5, Math.floor(a.kills / 12))),
+    );
+    if ((this.balanceTime = (this.balanceTime || 0) - dt) <= 0) {
+      this.balanceTime = 0.8;
+      for (const a of this.list) if (a.id && a.hp > 0) this.scaleOpponent(a);
+    }
+    for (const p of this.list) {
+      if (p.id || p.hp <= 0 || p.level < 15) continue;
+      if ((p.huntTimer -= dt) > 0) continue;
+      const d = this.list.filter((a) => a.dragon && a.hp > 0).sort((a, b) => dist(a, p) - dist(b, p))[0];
+      if (!d) continue;
+      p.huntTimer = Math.max(4, 10 - (p.level - 15) * 0.25);
+      const n = p.level >= 24 ? 5 : 3;
+      for (let i = 0; i < n; i++) {
+        const t = (TAU * (i - 1)) / (n - 1) + this.time;
+        this.warning(
+          d,
+          { x: p.x + (i ? 135 * Math.cos(t) : 0), y: p.y + (i ? 135 * Math.sin(t) : 0) },
+          88,
+          35 + p.level * 1.55,
+          1.22 + i * 0.14,
+        );
+      }
+    }
+  }
+  scaleOpponent(a, reset = false) {
+    const t = this.threat - 1;
+    const elite = !a.dragon && t >= 6 && (a.id % 4 === 0 || (t >= 14 && a.id % 3 === 0));
+    a.elite = elite;
+    const hp = a.dragon
+      ? 1200 + 105 * t + 3 * t * t
+      : Math.round((170 + 17 * t + 0.65 * t * t + 12 * (a.level - 1)) * (elite ? 1.28 : 1));
+    if (reset || hp > a.max || (a.dragon && hp < a.max)) {
+      a.hp = reset ? hp : (a.hp * hp) / a.max;
+      a.max = hp;
+    }
+    if (a.dragon) return;
+    a.damage = (a.stance === 2 ? 21 : 17) + 0.76 * t + 0.66 * (a.level - 1);
+    a.speed = (a.stance === 0 ? 178 : 154) + Math.min(96, t * 4);
+    a.rate = (a.stance === 2 ? 1.22 : 1.55) + Math.min(0.62, t * 0.025);
+    a.velocity = (a.stance === 2 ? 1.18 : 1.02) + Math.min(0.35, t * 0.013);
+    a.count = Math.max(a.level >= 5 && a.stance !== 2 ? 2 : 1, elite && t >= 22 ? 3 : elite ? 2 : 1);
+    if (elite) {
+      a.bounce = 1;
+      a.pierce = 1;
+    }
+  }
+  bot(a, dt) {
+    if ((a.brain -= dt) <= 0) {
+      a.brain = rand(0.09, 0.18);
+      let best = a.elite ? 580 : 515;
+      a.enemy = null;
+      for (const b of this.list) {
+        if (b === a || b.hp <= 0 || b.dragon) continue;
+        const d = dist(a, b) * (b.id ? 1 : Math.max(0.78, 1.02 - b.level * 0.012));
+        if (d < best && clearShot(a, b)) {
+          a.enemy = b;
+          best = d;
+        }
+      }
+      if (!a.enemy) {
+        if (!a.goal || dist(a, a.goal) < 20 || a.until < this.time || a.blocked) {
+          a.goal =
+            pick(
+              this.drops.filter(
+                (d) => dist(a, d) < 420 && (d.type === "gem" || a.hp < a.max) && clearShot(a, d),
+              ),
+            ) || this.place();
+          a.until = this.time + 2.25;
+        }
+      }
+      if (a.blocked || Math.random() < 0.14) a.turn *= -1;
+    }
+    const b = a.enemy;
+    if (b && b.hp > 0) {
+      const d = dist(a, b);
+      const hold = b.orbit && this.threat >= 4 ? 355 : [155, 265, 350][a.stance];
+      const dir = angle(a, b) + a.turn * (d < hold - 55 ? 2.45 : d < hold + 55 ? 1.48 : 0.58);
+      a.vx = Math.cos(dir);
+      a.vy = Math.sin(dir);
+      a.aim = angle(a, { x: b.x + b.vx * d * 0.0018, y: b.y + b.vy * d * 0.0018 });
+      if (a.delay <= 0 && b.immune <= 0.3 && a.immune <= 0.25 && clearShot(a, b)) {
+        a.aim += rand(-0.075, 0.075);
+        this.shoot(a);
+        a.delay *= rand(0.92, 1.17);
+      }
+    } else {
+      a.aim = angle(a, a.goal || this.hero);
+      a.vx = Math.cos(a.aim);
+      a.vy = Math.sin(a.aim);
+    }
+    if (a.evadeWait <= 0 && a.enemy) {
+      const incoming = this.shots.find(
+        (s) =>
+          !s.owner.id &&
+          Math.abs(s.x - a.x) < 145 &&
+          Math.abs(s.y - a.y) < 145 &&
+          (a.x - s.x) * s.dx + (a.y - s.y) * s.dy > 0 &&
+          Math.abs((a.x - s.x) * s.dy - (a.y - s.y) * s.dx) < s.speed * 42,
+      );
+      if (incoming) {
+        a.evadeWait = Math.max(0.92, 2.45 - 0.07 * this.threat);
+        a.evade = 0.24;
+        a.sidestepping = Math.atan2(incoming.dy, incoming.dx) + (a.turn * Math.PI) / 2;
+      }
+    }
+    if (a.evade > 0) {
+      a.vx = Math.cos(a.sidestepping) * 1.6;
+      a.vy = Math.sin(a.sidestepping) * 1.6;
+    }
+    // Approach a safe crossing before steering into a lava channel.
+    if (lava(a.x + a.vx * 48, a.y + a.vy * 48) || lava(a.x, a.y)) {
+      const center = riverX(a.y, a.x > W / 2);
+      if (lava(a.x, a.y)) {
+        a.vx = Math.sign(a.x - center) || 1;
+        a.vy = 0;
+      } else {
+        const y = bridges.reduce((v, b) => (Math.abs(b - a.y) < Math.abs(v - a.y) ? b : v));
+        a.vx = 0;
+        a.vy = Math.sign(y - a.y);
+      }
+    }
+  }
+  move(a, dt, input) {
+    if (a.id) this.bot(a, dt);
+    else {
+      a.aim = input.aim;
+      a.vx = input.x;
+      a.vy = input.y;
+      if (input.dash && a.dashWait <= 0) {
+        a.dash = 0.15;
+        a.dashWait = a.recharge;
+        a.dir = a.vx || a.vy ? Math.atan2(a.vy, a.vx) : a.aim;
+        if (a.nova) this.volley(a, a, 8 + 4 * a.nova, 1);
+        if (a.phase) a.immune = Math.max(a.immune, 0.75);
+        this.cue(a, "dash");
+      }
+      if (input.fire && a.delay <= 0) this.shoot(a);
+    }
+    const speed = a.speed * (a.slow > 0 ? 0.56 : 1);
+    a.vx = a.vx * speed + a.shoveX;
+    a.vy = a.vy * speed + a.shoveY;
+    a.shoveX *= Math.exp(-dt * 14);
+    a.shoveY *= Math.exp(-dt * 14);
+    if (a.dash > 0) {
+      a.vx = 830 * Math.cos(a.dir);
+      a.vy = 830 * Math.sin(a.dir);
+      this.burst(a, "white", 1);
+    }
+    // Separate overlapping archers without pushing either through a wall.
+    if (a.dash <= 0) {
+      for (const b of this.list) {
+        if (b === a || b.hp <= 0 || b.dash > 0) continue;
+        const r = dist(a, b);
+        if (r >= 52) continue;
+        const push = ((52 - r) * 7) / (r || 1);
+        a.vx += (a.x - b.x) * push;
+        a.vy += (a.y - b.y) * push;
+      }
+    }
+    a.blocked = false;
+    for (const axis of ["x", "y"]) {
+      const prev = a[axis],
+        v = a["v" + axis],
+        limit = axis === "x" ? W : H;
+      a[axis] = clamp(prev + dt * v, 19, limit - 19);
+      if (blocks.some((b) => overlap(a.x, a.y, 18, b))) {
+        a[axis] = prev;
+        a.blocked = true;
+      }
+      a.walk += Math.abs(a[axis] - prev) * 0.056;
+    }
+  }
+  respawnActor(a) {
+    if (a.dragon) {
+      this.scaleOpponent(a, true);
+      Object.assign(a, { delay: 2, rest: 0, immune: 1.5, burn: 0, venom: 0, attacker: null });
+      return;
+    }
+    if (!a.id) {
+      const fresh = this.spawn(0, a.name);
+      this.list.pop();
+      const { kills, deaths, dragons, slot, color, bestCombo, version } = a;
+      for (const key of Object.keys(a)) if (!Object.hasOwn(fresh, key)) delete a[key];
+      Object.assign(a, fresh, { kills, deaths, dragons, slot, color, bestCombo, version: version + 1 });
+    } else this.scaleOpponent(a, true);
+    Object.assign(a, this.place(225), {
+      hp: a.max,
+      immune: 2.1,
+      delay: 0.9,
+      brain: 0,
+      burn: 0,
+      venom: 0,
+      slow: 0,
+      goal: null,
+      enemy: null,
+      shoveX: 0,
+      shoveY: 0,
+    });
+  }
+  tick(dt, input) {
+    if (this.over) return;
+    this.time += dt;
+    this.director(dt);
+    this.updateHazards(dt);
+    for (const a of this.list) {
+      if (a.hp <= 0) {
+        if ((a.id || this.network) && (a.respawn -= dt) <= 0) this.respawnActor(a);
+        continue;
+      }
+      a.grace = Math.max(0, (a.grace || 0) - dt);
+      a.evadeWait -= dt;
+      a.evade -= dt;
+      a.wardTime -= dt;
+      a.shake = Math.max(0, a.shake - 47 * dt);
+      a.pulse = Math.max(0, a.pulse - dt);
+      if ((a.comboTime -= dt) <= 0) a.combo = 0;
+      a.healBudget = Math.min(18, a.healBudget + dt * 13);
+      for (const key of ["dash", "dashWait", "flash", "delay", "immune", "slow", "rest"]) {
+        if (a[key] > 0) a[key] -= dt;
+      }
+      if (a.burn > 0) {
+        a.burn -= dt;
+        this.hit(a, a.burner, a.burner.heat * dt);
+        if (Math.random() < 0.24) this.burst(a, "#ff861a", 1);
+      }
+      if (a.venom > 0) {
+        a.venom -= dt;
+        this.hit(a, a.poisoner, 5 * dt);
+        if (Math.random() < 0.18) this.burst(a, "#a4ff48", 1);
+      }
+      if (this.over) return;
+      if (a.hp <= 0) continue;
+      if (a.rest <= 0 && !a.dragon) this.heal(a, (a.id ? 2 : 3) * dt);
+
+      a.recoil = Math.max(0, a.recoil - dt);
+      a.trail = Math.max(a.hp, a.trail - a.max * dt * 1.6);
+      if (a.dragon) {
+        this.dragonMind(a);
+        continue;
+      }
+      const cmd = a === this.hero ? input : a.input;
+      this.move(a, dt, cmd);
+      if (a !== this.hero) cmd.dash = false;
+      if (lava(a.x, a.y) && a.dash <= 0) {
+        this.hit(a, neutral, a.max * dt * (a.boots ? 0.1 : 0.4));
+        if (Math.random() < dt * 12) this.burst(a, "#ff9122", 2);
+        if (a.hp <= 0) continue;
+      }
+      for (let j = this.drops.length - 1; j >= 0; j--) {
+        const d = this.drops[j],
+          heart = d.type === "heart";
+        if (heart && a.hp >= a.max) continue;
+        if (Math.abs(d.x - a.x) > 90 || Math.abs(d.y - a.y) > 90) continue;
+        const r = dist(d, a);
+        if (r < (a.id ? 24 : 32)) {
+          this.drops.splice(j, 1);
+          if (heart) this.heal(a, 32);
+          else this.earn(a, 1);
+          this.burst(d, heart ? "#ff7584" : "#8affff", 5);
+          if (!a.id) this.cue(a, "gem");
+        } else if (!a.id && r < 88 && clearShot(a, d)) {
+          d.x += (a.x - d.x) * dt * 10;
+          d.y += (a.y - d.y) * dt * 10;
+        }
+      }
+    }
+    if (this.drops.length < 125 && Math.random() < dt * 8) {
+      const p = this.place();
+      if (dist(p, this.hero) > 100) this.drop(p, Math.random() < 0.06 ? "heart" : "gem");
+    }
+    for (const a of this.list) if (!a.id) this.companions(dt, a);
+    this.arrows(dt);
+    this.fx = this.fx.filter((f) => {
+      if (f.size) f.dy += 265 * dt;
+      f.x += f.dx * dt;
+      f.y += f.dy * dt;
+      f.life -= dt;
+      return f.life > 0;
+    });
+    for (const a of this.list) if (!a.id && a.hp > 0) this.offer(a);
+  }
+}

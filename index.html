@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#178be7" />
+    <title>Bowrush — Арена лучников</title>
+    <link rel="icon" href="assets/bowrush.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="assets/effects.js"></script>
+    <script defer src="arena.js"></script>
+    <script defer src="art.js"></script>
+    <script defer src="progress.js"></script>
+    <script defer src="game.js"></script>
+    <script defer src="network.js"></script>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+      <symbol id="sound" viewBox="0 0 32 32">
+        <path d="M4 12h5l8-7v22l-8-7H4z" fill="currentColor" />
+        <path d="M21 11q5 5 0 10m4-15q9 10 0 20" />
+      </symbol>
+      <symbol id="silent" viewBox="0 0 32 32">
+        <path d="M3 12h5l8-7v22l-8-7H3z" fill="currentColor" />
+        <path d="m22 12 7 8m-7 0 7-8" />
+      </symbol>
+      <symbol id="expand" viewBox="0 0 32 32">
+        <path d="M5 13V5h8m6 0h8v8m0 6v8h-8m-6 0H5v-8" stroke-width="4" />
+      </symbol>
+      <symbol id="shrink" viewBox="0 0 32 32">
+        <path d="M5 12h7V5m8 0v7h7m0 8h-7v7m-8 0v-7H5" stroke-width="4" />
+      </symbol>
+      <symbol id="pen" viewBox="0 0 32 32">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M4 22 20 6l6 6-16 16-8 2zm19-19 1-1q2-2 4 0l2 2q2 2 0 4l-1 1z"
+        />
+      </symbol>
+      <symbol id="person" viewBox="0 0 32 32">
+        <g fill="currentColor" stroke="none">
+          <circle cx="16" cy="9" r="7" />
+          <path d="M3 27C3 13 29 13 29 27Q29 30 25 30H7Q3 30 3 27" />
+        </g>
+      </symbol>
+      <symbol id="play" viewBox="0 0 32 32">
+        <path
+          fill="white"
+          stroke="#743610"
+          stroke-width="2.6"
+          d="M5 5Q5 1 9 3L28 14Q31 16 28 18L9 29Q5 31 5 27Z"
+        />
+      </symbol>
+      <symbol id="cup" viewBox="0 0 48 48">
+        <g stroke="#402444" stroke-width="3" fill="#ffb211">
+          <path d="M13 8H2q1 18 18 18h8Q45 26 46 8H35l-1 5h6q-1 7-9 7H17q-8 0-9-7h6z" />
+          <path d="M21 27v7l-6 4v4h18v-4l-6-4v-7Z" />
+          <path d="M10 4h28q0 26-14 26T10 4Z" />
+          <path fill="#ffe45e" d="M10 4h28v5H10z" />
+          <path d="M13 39h22v6H13z" />
+        </g>
+        <path fill="#fffda2" d="M14 11H19Q19 22 22 25Q16 23 14 11" />
+        <path fill="#ff8210" d="M32 11H36Q34 25 26 28Q31 25 32 11" />
+      </symbol>
+      <symbol id="break" viewBox="0 0 32 32"><path stroke-width="6" d="M10 7v18M22 7v18" /></symbol>
+      <symbol id="close" viewBox="0 0 32 32"><path stroke-width="5" d="m7 7 18 18M7 25 25 7" /></symbol>
+      <symbol id="bolt" viewBox="0 0 32 32">
+        <path fill="white" stroke="none" d="M16 1 3 19h11l-3 12L29 11H18l5-10Z" />
+      </symbol>
+    </svg>
+    <canvas id="arena" hidden></canvas>
+    <main id="menu">
+      <div id="wind"></div>
+      <button id="record" title="Статистика" aria-label="Статистика">
+        <svg><use href="#cup" /></svg>Рекорд <b id="best">0</b>
+      </button>
+      <div class="tools">
+        <button class="round audio" aria-label="Звук">
+          <svg><use href="#sound" /></svg>
+        </button>
+        <button class="round" id="full" title="Полный экран" aria-label="Полный экран">
+          <svg><use href="#expand" /></svg>
+        </button>
+      </div>
+      <form id="start">
+        <img id="logo" src="assets/bowrush.svg" alt="Bowrush" draggable="false" />
+        <label class="name">
+          <svg><use href="#person" /></svg>
+          <input
+            id="nickname"
+            aria-label="Имя лучника"
+            maxlength="14"
+            placeholder="Твой ник"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <svg><use href="#pen" /></svg>
+        </label>
+        <div id="modeLabel">ОНЛАЙН</div><button class="gold" type="submit">
+          <svg><use href="#play" /></svg>Играть
+        </button>
+        <div class="subactions">
+          <button type="button" class="help" id="room">
+            <svg><use href="#person" /></svg><span>Переключить на соло</span>
+          </button>
+          <button type="button" class="help" id="help"><i>?</i>Как играть</button>
+        </div>
+      </form>
+    </main>
+    <section id="hud" hidden>
+      <div id="networkBadge"></div>
+      <div id="tray" hidden>
+        <div id="badge"></div>
+        <div id="choices"></div>
+      </div>
+      <button class="round" id="pause" aria-label="Пауза">
+        <svg><use href="#break" /></svg>
+      </button>
+      <button id="dash" title="Рывок" aria-label="Рывок">
+        <svg><use href="#bolt" /></svg>
+      </button>
+    </section>
+    <div id="shade" hidden>
+      <section id="panel" role="dialog" aria-modal="true" aria-labelledby="heading">
+        <button id="dismiss" class="round" aria-label="Закрыть">
+          <svg><use href="#close" /></svg>
+        </button>
+        <h1 id="heading"></h1>
+        <div id="content"></div>
+      </section>
+    </div>
+  </body>
+</html>

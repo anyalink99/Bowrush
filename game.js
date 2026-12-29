@@ -1,0 +1,508 @@
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+const menu = $("#menu"),
+  panel = $("#panel"),
+  shade = $("#shade"),
+  content = $("#content");
+let match = null,
+  state = "menu",
+  audioContext,
+  choosingAt = 0;
+const held = new Set(),
+  sticks = { move: null, aim: null };
+let pointer = null,
+  shooting = false,
+  singleShot = false,
+  dashing = false;
+let stats = { best: 0, games: 0, combo: 0, total: 0, sound: true, volume: 75, name: "" };
+try {
+  Object.assign(stats, JSON.parse(localStorage.getItem("bowrush-v1")));
+} catch {}
+function save() {
+  try {
+    localStorage.setItem("bowrush-v1", JSON.stringify(stats));
+  } catch {}
+  $("#best").textContent = stats.best;
+}
+$("#nickname").value = stats.name;
+$("#best").textContent = stats.best;
+for (let i = 0; i < 24; i++) {
+  const bit = document.createElement("span");
+  if (i < 5) bit.className = "leaf";
+  bit.style.cssText =
+    "top:" +
+    rand(0, 89) +
+    "%;left:" +
+    rand(15, 120) +
+    "%;animation-duration:" +
+    rand(6, 14) +
+    "s;animation-delay:-" +
+    rand(0, 14) +
+    "s";
+  $("#wind").append(bit);
+}
+
+// Decode local PCM once. Short cooldowns prevent stacked effects from clipping.
+const volumes = {
+  hit: 0.59,
+  crit: 0.62,
+  kill: 0.39,
+  arrow: 0.24,
+  hurt: 0.36,
+  tap: 0.18,
+  level: 0.245,
+  dash: 0.23,
+  gem: 0.16,
+  loss: 0.38,
+};
+const buffers = {},
+  played = {};
+let mixer,
+  master,
+  lastHit = 0;
+function sound(which, combo = 0) {
+  if (!stats.sound || !window.AudioContext) return;
+  if (!audioContext) {
+    audioContext = new AudioContext({ latencyHint: "interactive" });
+    master = audioContext.createDynamicsCompressor();
+    master.threshold.value = -10;
+    master.ratio.value = 5;
+    master.attack.value = 0.002;
+    master.release.value = 0.13;
+    mixer = audioContext.createGain();
+    mixer.gain.value = stats.volume / 100;
+    master.connect(mixer);
+    mixer.connect(audioContext.destination);
+  }
+  if (audioContext.state === "suspended") audioContext.resume().catch(() => {});
+  const now = audioContext.currentTime;
+  const group = which === "crit" ? "hit" : which;
+  if (now - played[group] < (group === "hit" ? 0.045 : 0.06)) return;
+  played[group] = now;
+  let key = which;
+  if (which === "hit") {
+    lastHit = (lastHit + pick([1, 2])) % 3;
+    key += lastHit;
+  }
+  if (!buffers[key]) {
+    const raw = atob(samples[key]);
+    const data = new Int16Array(Uint8Array.from(raw, (c) => c.charCodeAt(0)).buffer);
+    const buffer = audioContext.createBuffer(1, data.length, 24000);
+    const out = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) out[i] = data[i] / 32768;
+    buffers[key] = buffer;
+  }
+  const src = audioContext.createBufferSource(),
+    gain = audioContext.createGain();
+  src.buffer = buffers[key];
+  src.playbackRate.value = rand(0.96, 1.04) + Math.min(0.18, combo * 0.013);
+  gain.gain.value = volumes[which];
+  src.connect(gain);
+  gain.connect(master);
+  src.start();
+}
+function audioButton() {
+  $(".audio use").setAttribute("href", stats.sound ? "#sound" : "#silent");
+  $(".audio").title = stats.sound ? "Выключить звук" : "Включить звук";
+  $(".audio").setAttribute("aria-pressed", stats.sound);
+}
+audioButton();
+function toggleAudio() {
+  stats.sound = !stats.sound;
+  if (stats.sound && !stats.volume) stats.volume = 65;
+  if (mixer)
+    mixer.gain.setTargetAtTime(stats.sound ? stats.volume / 100 : 0, audioContext.currentTime, 0.015);
+  save();
+  audioButton();
+  sound("tap");
+  if (state === "pause") updateVolume();
+}
+$(".audio").onclick = toggleAudio;
+$("#full").hidden = !document.fullscreenEnabled;
+$("#full").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    $("#full").hidden = true;
+  }
+};
+document.addEventListener("fullscreenchange", () => {
+  $("#full use").setAttribute("href", document.fullscreenElement ? "#shrink" : "#expand");
+  $("#full").title = document.fullscreenElement ? "Выйти из полного экрана" : "Полный экран";
+});
+function resetInput() {
+  held.clear();
+  singleShot = shooting = dashing = false;
+  sticks.move = sticks.aim = null;
+}
+function dialog(mode, heading, body, close = true) {
+  state = mode;
+  resetInput();
+  $("#heading").textContent = heading;
+  content.innerHTML = body;
+  panel.className = mode;
+  $("#dismiss").hidden = !close;
+  shade.hidden = false;
+  $("#hud").hidden = true;
+  menu.inert = true;
+  panel.scrollTop = 0;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+let mode="online";
+let lastSaved=0;
+function gameSound(key,n,slot){
+  if(!slot)sound(key,n);
+  else if(link?.host)for(const peer of link.peers.values())
+    if(peer.slot===slot&&peer.sounds.length<10)peer.sounds.push([key,n]);
+}
+function saveRun(){
+  if(!match)return;
+  if(mode==="online" && link && !link.host && !link.hadRemoteFrame)return;
+  if(mode==="solo" && !match.over && match.hero.hp>0)writeProgress("solo",checkpoint(match));
+  if(mode==="online")writeProgress("online",playerProgress(match.hero));
+}
+function home() {
+  saveRun();
+  stopLink();
+  state = "menu";
+  match = null;
+  menu.hidden = menu.inert = false;
+  shade.hidden = canvas.hidden = $("#hud").hidden = true;
+  $("#best").textContent = stats.best;
+  resetInput();
+}
+function resume() {
+  state = "play";
+  shade.hidden = true;
+  $("#hud").hidden = false;
+  last = performance.now();
+  document.activeElement?.blur();
+}
+function start() {
+  stats.name = $("#nickname").value.trim();
+  save();
+  pointer = null;
+  tray.hidden = true;
+  const saved=readProgress("solo");
+  try {match=saved?restoreCheckpoint(saved,0,gameSound):new Match(stats.name||"Лучник",gameSound);}
+  catch {match=new Match(stats.name||"Лучник",gameSound);}
+  match.network=false;
+  showMatch();
+}
+function showMatch(){
+  $("#networkBadge").hidden=mode!=="online";
+  if (!terrainReady) {
+    makeTerrain();
+    terrainReady = true;
+  }
+  menu.hidden = true;
+  canvas.hidden = false;
+  resize();
+  camera(match.hero);
+  sound("tap");
+  resetInput();
+  resume();
+}
+let terrainReady = false;
+if ("requestIdleCallback" in window) {
+  requestIdleCallback(() => {
+    if (terrainReady) return;
+    makeTerrain();
+    terrainReady = true;
+  });
+}
+$("#start").onsubmit = (e) => {
+  e.preventDefault();
+  if(mode==="online"){
+    match=null;
+    dialog("room","Поиск арены",'<p id="networkStatus">Подключение…</p><button id="cancel" class="blue">Отмена</button>');
+    $("#cancel").onclick=home;
+    publicPlay();
+  } else start();
+};
+$("#room").onclick=()=>{
+  mode=mode==="online"?"solo":"online";
+  $("#modeLabel").textContent=mode==="online"?"ОНЛАЙН":"СОЛО";
+  $("#room span").textContent=mode==="online"?"Переключить на соло":"Переключить на онлайн";
+};
+function row(key, value) {
+  const div = document.createElement("div");
+  div.className = "line";
+  div.append(document.createElement("span"), document.createElement("b"));
+  div.firstChild.textContent = key;
+  div.lastChild.textContent = value;
+  return div.outerHTML;
+}
+$("#record").onclick = () => {
+  sound("tap");
+  dialog(
+    "stats",
+    "Статистика",
+    row("Лучший счёт", stats.best) +
+      row("Матчей сыграно", stats.games) +
+      row("Лучшая серия", stats.combo) +
+      row("Лучников побеждено", stats.total) +
+      '<button class="gold" id="ok">Понятно</button>',
+  );
+  $("#ok").onclick = home;
+};
+$("#help").onclick = () => {
+  sound("tap");
+  dialog(
+    "how",
+    "Как играть",
+    "<p>Попадания подряд дают до +30% урона. В сети каждый играет за себя.</p>" +
+      (touch
+        ? row("Движение", "Левый стик") + row("Стрельба", "Правый стик") + row("Рывок", "Молния")
+        : row("Движение", "WASD / стрелки") +
+          row("Прицел", "Мышь") +
+          row("Стрельба", "Зажми ЛКМ") +
+          row("Рывок", "Пробел") +
+          row("Усиления", "1 • 2 • 3") +
+          row("Пауза", "Esc")) +
+      '<p>Лава обжигает. Ищи мосты и уклоняйся от огненных кругов. За драконов дают много опыта. С 15-го уровня они охотятся за тобой по всей карте.</p><button id="ok" class="blue">Понятно</button>',
+  );
+  $("#ok").onclick = home;
+};
+function pause() {
+  if (state !== "play") return;
+
+  dialog(
+    "pause",
+    link ? "Онлайн" : "Пауза",
+    (link
+      ? '<p>Бой продолжается</p><div class="line">Код комнаты <b id="invite">' + link.code + "</b></div>"
+      : "") +
+      row("Счёт / смерти", match.hero.kills + " / " + match.hero.deaths) +
+      row("Драконов", match.hero.dragons) +
+      row("Уровень", match.hero.level) +
+      '<div class="skills">' +
+      Object.entries(match.hero.skills)
+        .map(([skill, count]) => "<span>" + skill + (count > 1 ? " ×" + count : "") + "</span>")
+        .join("") +
+      "</div>" +
+      '<div class="volume"><button id="mute" aria-label="Переключить звук"><svg><use href="#sound"/></svg></button><input id="volume" aria-label="Громкость" type="range" min="0" max="100"><output id="percent"></output></div>' +
+      '<button class="gold" id="go">Продолжить</button><button class="blue" id="exit">В меню</button>',
+  );
+  if (link?.host) $("#exit").textContent = "Закрыть комнату";
+  $("#go").onclick = resume;
+  $("#exit").onclick = home;
+  $("#mute").onclick = toggleAudio;
+  updateVolume();
+  $("#volume").oninput = (e) => {
+    stats.volume = Number(e.target.value);
+    stats.sound = stats.volume > 0;
+    if (mixer) mixer.gain.setTargetAtTime(stats.volume / 100, audioContext.currentTime, 0.015);
+    updateVolume();
+    audioButton();
+    save();
+  };
+  $("#volume").onchange = () => sound("hit");
+}
+function updateVolume() {
+  const v = stats.sound ? stats.volume : 0;
+  $("#volume").value = v;
+  $("#percent").textContent = v + "%";
+  $("#mute use").setAttribute("href", v ? "#sound" : "#silent");
+}
+$("#pause").onclick = pause;
+function dismiss() {
+  if (state === "pause") resume();
+  else if (state === "how" || state === "stats" || state === "end" || state === "room") home();
+}
+$("#dismiss").onclick = dismiss;
+shade.onclick = (e) => {
+  if (e.target === shade && state !== "end") dismiss();
+};
+const tray = $("#tray");
+let shownChoices;
+function choose(i) {
+  if (state !== "play" || !match.choices[i] || performance.now() - choosingAt < 140) return;
+  if (link && !link.host) {
+    sendNet({ pick: i, version: link.version });
+    sound("tap");
+    return;
+  }
+  match.choose(i);
+  sound("tap");
+  syncTray();
+}
+function syncTray() {
+  if (!match.choices.length || match.hero.hp <= 0) {
+    tray.hidden = true;
+    return;
+  }
+  tray.hidden = false;
+  $("#badge").textContent =
+    "УРОВЕНЬ " + match.hero.level + (match.pending > 1 ? "  •  ВЫБОР ×" + match.pending : "");
+  if (shownChoices === match.choices) return;
+  shownChoices = match.choices;
+  choosingAt = performance.now();
+  $("#choices").innerHTML = match.choices
+    .map(([name, desc, , color, d], i) => {
+      const rank = (match.hero.skills[name] || 0) + 1;
+      const rarity = tiers[match.choices[i].tier];
+      return (
+        '<button class="pick" style="--accent:' +
+        rarity.color +
+        '"><kbd>' +
+        (i + 1) +
+        '</kbd><svg viewBox="-12 -4 72 72"><circle cx="24" cy="32" r="34" fill="' +
+        color +
+        '" stroke-width="3"/><path d="' +
+        d +
+        '" stroke="#ffffff" stroke-width="4" fill="none"/></svg><span><small>' +
+        rarity.name +
+        "</small><strong>" +
+        name +
+        (rank > 1 ? " " + rank : "") +
+        "</strong>" +
+        desc +
+        "</span></button>"
+      );
+    })
+    .join("");
+  tray.querySelectorAll("button").forEach((el, i) => (el.onclick = () => choose(i)));
+}
+function end() {
+  if(mode==="solo")writeProgress("solo",null);
+  stopLink();
+  const score = match.hero.kills,
+    record = score > stats.best;
+  stats.games++;
+  stats.total += score;
+  stats.combo = Math.max(stats.combo, match.bestCombo);
+  stats.best = Math.max(score, stats.best);
+  save();
+  const message = match.finisher === "Лава" ? "Ты попал в лаву" : "Тебя сразил " + match.finisher;
+  dialog(
+    "end",
+    "Конец боя",
+    '<p id="result"></p>' +
+      row("Счёт", score) +
+      row("Драконов", match.hero.dragons) +
+      row("Уровень", match.hero.level) +
+      row("Лучшая серия", match.bestCombo) +
+      row(record ? "Новый рекорд!" : "Рекорд", stats.best) +
+      '<button id="again" class="gold">Ещё раз</button><button id="exit" class="blue">В меню</button>',
+  );
+  $("#result").textContent = message;
+  $("#again").onclick = start;
+  $("#exit").onclick = home;
+}
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape" || (e.code === "KeyP" && ["play", "pause"].includes(state))) {
+    if (!e.repeat) {
+      if (state === "play") pause();
+      else dismiss();
+    }
+    return;
+  }
+  if (state === "play" && !e.repeat && /^Digit[123]$/.test(e.code)) choose(Number(e.code.slice(-1)) - 1);
+  if (state !== "play") return;
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+  if (e.code === "Space" && !e.repeat) dashing = true;
+  held.add(e.code);
+});
+window.addEventListener("keyup", (e) => held.delete(e.code));
+window.addEventListener("blur", pause);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pause();
+});
+window.addEventListener("resize", resize);
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+$("#dash").onpointerdown = (e) => {
+  e.preventDefault();
+  if (state === "play") dashing = true;
+};
+canvas.onpointerdown = (e) => {
+  if (state !== "play") return;
+  canvas.setPointerCapture(e.pointerId);
+  if (e.pointerType === "touch") {
+    const side = e.clientX < vw / 2 ? "move" : "aim";
+    if (!sticks[side]) sticks[side] = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+  } else if (!e.button) {
+    singleShot = shooting = true;
+    pointer = { x: e.clientX, y: e.clientY };
+  }
+};
+canvas.onpointermove = (e) => {
+  if (state !== "play") return;
+  if (e.pointerType !== "touch") {
+    pointer = { x: e.clientX, y: e.clientY };
+    return;
+  }
+  for (const s of Object.values(sticks)) {
+    if (s?.id !== e.pointerId) continue;
+    const dx = e.clientX - s.x,
+      dy = e.clientY - s.y,
+      len = Math.max(42, Math.hypot(dx, dy));
+    s.dx = dx / len;
+    s.dy = dy / len;
+  }
+};
+canvas.onlostpointercapture =
+  canvas.onpointercancel =
+  canvas.onpointerup =
+    (e) => {
+      if (e.pointerType !== "touch") shooting = false;
+      for (const k of Object.keys(sticks)) if (sticks[k]?.id === e.pointerId) sticks[k] = null;
+    };
+function controls() {
+  const down = (a, b) => Number(held.has(a) || held.has(b));
+  const x = sticks.move?.dx ?? down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft");
+  const y = sticks.move?.dy ?? down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp");
+  const len = Math.max(1, Math.hypot(x, y));
+  const hero = match.hero;
+  let aim = hero.aim,
+    fire = shooting || singleShot;
+  if (sticks.aim) {
+    const { dx, dy } = sticks.aim;
+    if (Math.hypot(dx, dy) > 0.14) {
+      aim = Math.atan2(dy, dx);
+      fire = true;
+    }
+  } else if (pointer) {
+    aim = Math.atan2(pointer.y / zoom + camY - hero.y, pointer.x / zoom + camX - hero.x);
+  } else if (x || y) aim = Math.atan2(y, x);
+  return { x: x / len, y: y / len, aim, fire, dash: dashing };
+}
+let last = performance.now();
+function update(now) {
+  const active = state === "play";
+  if (!active && !(link && match && state === "pause")) {
+    last = now;
+    return;
+  }
+  if (link && !link.host) guestFrame(now);
+  else {
+    let dt = clamp((now - last) / 1000, 0, 0.1);
+    const input = active ? controls() : idleInput();
+    while (dt > 0) {
+      const step = Math.min(1 / 90, dt);
+      match.tick(step, input);
+      dt -= step;
+      singleShot = dashing = input.dash = false;
+    }
+    const a = match.hero;
+    if (link?.host) hostFrame(now);
+    if (active) {
+      $("#dash").style.setProperty("--cool", Math.max(0, (100 * a.dashWait) / a.recharge) + "%");
+      draw(match, sticks);
+      if (match.over) end();
+      else syncTray();
+    }
+  }
+  last = now;
+}
+function frame(now) {
+  update(now);
+  if(match && now-lastSaved>3000){saveRun();lastSaved=now;}
+  requestAnimationFrame(frame);
+}
+setInterval(() => {
+  if (document.hidden && link?.host && match) update(performance.now());
+}, 40);
+requestAnimationFrame(frame);
