@@ -354,6 +354,35 @@ test("Dragons hold position, fire, reward XP and return at their nest", () => {
   assert.deepEqual([d.x, d.y], [x, y]);
   assert.equal(d.max, d.hp);
 });
+test("Rokot retaliates at both side walls, while cover still stops his shots", () => {
+  for (const x of [19, 2221]) {
+    for (const level of [1, 30]) {
+      for (const covered of [false, true]) {
+        const m = new Match("Тест", () => {});
+        const h = m.hero, d = m.list.find((a) => a.name === "Рокот");
+        m.list = [h, d];
+        Object.assign(h, { x, y: covered ? d.y : 100, level, immune: 0 });
+        d.delay = 0;
+        m.dragonMind(d);
+        assert.equal(m.shots.length, 0);
+        m.hit(d, h, 5, true);
+        d.delay = 0;
+        m.dragonMind(d);
+        assert.ok(m.shots.length >= 3);
+        for (let i = 0; i < 360; i++) m.arrows(1 / 90);
+        assert.equal(h.hp < h.max, !covered);
+        assert.equal(m.shots.length, 0);
+      }
+    }
+  }
+});
+test("The two side dragons keep their original range", () => {
+  const m = new Match("Тест", () => {});
+  for (const d of m.list.slice(CAPACITY, CAPACITY + 2)) {
+    m.launch(d, d, 0);
+    assert.equal(m.shots.at(-1).ttl, 1.55);
+  }
+});
 test("Local dragon warnings remain avoidable and require proximity", () => {
   const m = new Match("Тест", () => {}),
     h = m.hero,

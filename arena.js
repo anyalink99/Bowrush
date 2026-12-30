@@ -1280,7 +1280,8 @@ class Match {
           rate: 4.85 * owner.velocity,
         }
       : null;
-    // Lifetime belongs to the projectile, even during overlapping volleys.
+    // Rokot can retaliate as far as the opposite edge. Terrain still blocks each shot.
+    const lifetime = owner.dragon && owner.id === CAPACITY + 2 ? Math.hypot(W, H) / speed : 1.55;
     this.shots.push({
       owner,
       x: origin.x,
@@ -1289,7 +1290,7 @@ class Match {
       dy: Math.sin(dir) * speed,
       spin,
       speed,
-      ttl: spin ? Infinity : secondary ? 0.73 : 1.55,
+      ttl: spin ? Infinity : secondary ? 0.73 : lifetime,
       bounces: secondary ? 0 : owner.bounce,
       pierce: secondary ? 0 : owner.pierce,
       power,
