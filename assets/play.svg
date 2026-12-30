@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 328" width="1080" height="328" role="img" aria-labelledby="title">
+<title id="title">Bowrush — Играть</title>
+<defs>
+<clipPath id="bounds"><rect width="1080" height="328" rx="24"/></clipPath>
+<pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M46 0H0V46" stroke="#cbc1a9" stroke-width="1.5" fill="none"/></pattern>
+<pattern id="wood" width="24" height="84" patternUnits="userSpaceOnUse"><rect width="22" height="84" rx="2" fill="#c8aa82"/><path d="M2 13V70" stroke="#dcbe97" stroke-width="3"/><circle cx="11" cy="8" r="2" fill="#745e49"/><circle cx="11" cy="76" r="2" fill="#745e49"/></pattern>
+<g id="river">
+<path id="channel" d="M54 -88Q128 72 22 230T0 400" fill="none"/>
+<use xlink:href="#channel" stroke="#967461" stroke-width="112"/>
+<use xlink:href="#channel" stroke="#c36b4f" stroke-width="98"/>
+<use xlink:href="#channel" stroke="#df865b" stroke-width="76"/>
+<path d="M63 40l3 -14M52 82l1 -6M90 73l5 -25M47 227l-12 21" stroke="#ffbf70" stroke-width="5" stroke-linecap="round"/>
+<g transform="translate(-45 140) rotate(13 84 42)">
+<rect width="168" height="84" rx="3" fill="#866448"/>
+<rect width="168" height="84" fill="url(#wood)"/>
+<path d="M0 0H168M0 84H168" stroke="#745d49" stroke-width="6"/>
+</g></g>
+<g id="gem" stroke-linejoin="round"><ellipse cy="15" rx="10" ry="3" fill="#66563c" opacity=".14"/><path d="M0 -14L10 0 0 13 -10 0Z" fill="#f3b747" stroke="#ac7d34" stroke-width="2"/><path d="M-8 0L0 -12V0Z" fill="#fffae5"/><path d="M8 0L0 11V0Z" fill="#e69a36"/></g>
+<g id="arrow" stroke-linejoin="round" stroke-linecap="round"><path d="M-107 -1L0 -5V5Z" fill="currentColor" opacity=".2"/><path d="M-47 -9L-32 0 -47 9M-47 0H0" stroke="currentColor" stroke-width="5" fill="none"/><path d="M-5 -9L14 0 -5 9Z" fill="currentColor"/></g>
+<g id="stone"><rect y="6" width="72" height="72" rx="7" fill="#a29880"/><rect width="72" height="72" rx="7" fill="#c2b79d"/><path d="M8 8H64" stroke="#d7ccb2" stroke-width="4" stroke-linecap="round"/></g>
+<g id="archer">
+<ellipse cy="19" rx="22" ry="6" fill="#29261c" opacity=".22"/>
+<path d="M-9 5v10M8 5v10" stroke="#303838" stroke-width="10" stroke-linecap="round"/>
+<g transform="rotate(-13)" stroke-linejoin="round" stroke-linecap="round">
+<path d="M-10 3L-36 14L-29 5L-40 1L-14 -4Z" fill="currentColor"/>
+<circle cy="-3" r="20" fill="currentColor" stroke="#303838" stroke-width="3"/>
+<rect x="-10" y="-11" width="29" height="17" rx="8" fill="#303838"/>
+<path d="M0 -6v5M11 -6v5" stroke="#fffaf0" stroke-width="4"/>
+<path d="M24 -22L11 0L24 22" fill="none" stroke="#303838" stroke-width="1.5"/>
+<path d="M24 -22Q45 0 24 22M17 0H43" fill="none" stroke="#303838" stroke-width="4"/>
+<path d="M39 -5L50 0L39 5Z" fill="#303838"/><circle cx="16" r="5" fill="currentColor"/>
+</g></g>
+<path id="brand" d="M288.88 74.6H329.68Q339.67 74.6 343.82 79.14Q347.97 83.68 346.85 92.96Q346.12 99.08 343.01 102.91Q339.9 106.73 335.84 108.26Q343.83 110.5 345.73 119.28Q346.38 122.44 345.87 126.62Q344.67 136.62 339.42 141.31Q334.16 146 324.17 146H280.31ZM327.88 123.56Q328.62 117.44 322.5 117.44H302.1L300.38 131.72H320.78Q326.9 131.72 327.64 125.6ZM328.25 95Q328.98 88.88 322.86 88.88H305.52L303.81 103.16H321.15Q327.27 103.16 328 97.04ZM402.12 93.98Q402.85 87.86 396.73 87.86H379.39Q373.27 87.86 372.54 93.98L368.62 126.62Q367.89 132.74 374.01 132.74H391.35Q397.47 132.74 398.2 126.62ZM416.56 126.62Q415.27 137.33 409.85 142.18Q404.42 147.02 393.71 147.02H368.21Q357.5 147.02 353.24 142.18Q348.97 137.33 350.26 126.62L354.18 93.98Q355.46 83.27 360.89 78.43Q366.31 73.58 377.02 73.58H402.52Q413.23 73.58 417.5 78.43Q421.76 83.27 420.48 93.98ZM482.27 74.6 489 120.5 505.22 74.6H525.11L497.16 146H477.78L470.86 101.63L453.3 146H433.92L423.11 74.6H443L448.2 120.5L465.95 74.6ZM527.45 74.6H570.29Q581 74.6 585.27 79.45Q589.53 84.29 588.25 95L587.14 104.18Q586.13 112.65 582.76 117.34Q579.39 122.03 573.09 123.56L583.15 146H563.26L554.1 124.58H539.82L537.25 146H518.89ZM569.89 95Q570.62 88.88 564.5 88.88H544.1L541.53 110.3H561.93Q568.05 110.3 568.78 104.18ZM644.04 74.6H662.4L656.16 126.62Q654.87 137.33 649.45 142.18Q644.02 147.02 633.31 147.02H609.85Q599.14 147.02 594.88 142.18Q590.61 137.33 591.9 126.62L598.14 74.6H616.5L610.26 126.62Q609.52 132.74 615.64 132.74H630.94Q637.06 132.74 637.8 126.62ZM662.95 131.21Q690.72 132.74 700.61 132.74Q702.96 132.74 704.5 131.36Q706.04 129.99 706.32 127.64L707.42 118.46H683.96Q673.25 118.46 668.99 113.62Q664.73 108.77 666.01 98.06L666.38 95Q667.66 84.29 673.09 79.45Q678.52 74.6 689.23 74.6H725.03L723.31 88.88H691.59Q685.47 88.88 684.74 95L684.49 97.04Q683.76 103.16 689.88 103.16H708.24Q718.23 103.16 722.36 107.85Q726.49 112.54 725.29 122.54L724.68 127.64Q723.48 137.64 718.23 142.33Q712.97 147.02 702.98 147.02Q697.77 147.02 691.98 146.82L682.65 146.41Q672.31 145.9 661.3 144.98ZM791.12 146H772.76L776.25 116.93H750.75L747.26 146H728.9L737.47 74.6H755.83L752.47 102.65H777.97L781.33 74.6H799.69Z"/><path id="play" d="M507.74 241H499.82V222.08L489.26 241H480.9V210.2H488.82V229.12L499.38 210.2H507.74ZM521.6 241H513.68V210.2H537.66V216.36H521.6ZM541.4 210.2H559.88Q564.5 210.2 566.59 212.29Q568.68 214.38 568.68 219V223.4Q568.68 228.02 566.59 230.11Q564.5 232.2 559.88 232.2H549.32V241H541.4ZM560.76 219Q560.76 216.36 558.12 216.36H549.32V226.04H558.12Q560.76 226.04 560.76 223.4ZM578.8 241H570.22L581.88 210.2H590.68L602.34 241H593.76L591.78 235.5H580.78ZM582.76 229.78H589.8L586.28 219.44ZM620.16 241H612.24V216.36H603V210.2H629.4V216.36H620.16ZM641.06 220.76H651.62Q656.24 220.76 658.33 222.85Q660.42 224.94 660.42 229.56V232.2Q660.42 236.82 658.33 238.91Q656.24 241 651.62 241H633.14V210.2H641.06ZM652.5 229.56Q652.5 226.92 649.86 226.92H641.06V234.84H649.86Q652.5 234.84 652.5 232.2Z"/>
+</defs>
+<g clip-path="url(#bounds)">
+<rect width="1080" height="328" fill="#e9e2d0"/>
+<rect width="1080" height="328" fill="url(#grid)"/>
+<use xlink:href="#river" transform="translate(-28 -10)"/>
+<use xlink:href="#river" transform="translate(1108 338) rotate(180)"/>
+<use xlink:href="#stone" x="195" y="-49"/>
+<use xlink:href="#stone" x="806" y="302"/>
+<use xlink:href="#stone" x="879" y="302"/>
+<use xlink:href="#stone" x="74" y="284"/>
+<use xlink:href="#stone" x="954" y="-34"/>
+<use xlink:href="#gem" x="132" y="77"/>
+<use xlink:href="#gem" x="350" y="253"/>
+<use xlink:href="#gem" x="736" y="206"/>
+<use xlink:href="#gem" x="937" y="255"/>
+<use xlink:href="#gem" x="681" y="26"/>
+<use xlink:href="#archer" color="#368492" transform="translate(156 188) scale(2.15)"/>
+<use xlink:href="#archer" color="#be5745" transform="translate(919 150) scale(-2.15 2.15) rotate(2)"/>
+<use xlink:href="#arrow" color="#28747b" transform="translate(366 33) rotate(-17) scale(.8)"/>
+<use xlink:href="#arrow" color="#ac4c3b" transform="translate(764 270) rotate(161) scale(.8)"/>
+<use xlink:href="#brand" fill="#b5ac96" transform="translate(0 6)"/>
+<use xlink:href="#brand" fill="#303838"/>
+<rect x="393" y="195" width="294" height="82" rx="17" fill="#b5ac96"/>
+<rect x="393" y="187" width="294" height="82" rx="17" fill="#16494c"/>
+<rect x="393" y="182" width="294" height="80" rx="17" fill="#28747b" stroke="#16494c" stroke-width="3"/>
+<path d="M411 185H669Q684 185 684 200Q681 190 669 190H411Q399 190 396 200Q396 185 411 185" fill="#448e93"/>
+<path transform="translate(-7 0)" d="M434 208Q434 203 439 206L465 220Q470 223 465 226L439 241Q434 244 434 239Z" fill="#ffda80"/>
+<use xlink:href="#play" fill="#fffaf0"/>
+</g>
+</svg>
