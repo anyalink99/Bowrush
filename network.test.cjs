@@ -27,7 +27,7 @@ function lobby() {
       `
     link={token:"local",created:50,joined:0,known:new Map(),peers:new Map(),cooldown:new Map(),
       room:{getPeers:()=>({})},channel:{send:async()=>{}},host:false};
-    ({link,hostOrder,Match,stepsFor,STEP,predictStep,reconcile,enqueueInputs,remoteInputs,
+    ({link,hostOrder,Match,becomeHost,checkpoint,stepsFor,STEP,predictStep,reconcile,enqueueInputs,remoteInputs,
       snapshot,readFrame,resetStream,interpolate,tick:()=>maintainRoom(link),message:data=>receiveNetwork(link,"other",data)})
   `,
     env,
@@ -231,4 +231,60 @@ test("PvP damage displays one outgoing or incoming value per participant", () =>
   assert.equal(outgoing.length, 1);
   assert.equal(incoming[0].text, "−12");
   assert.equal(outgoing[0].text, "12");
+});
+
+test("Guests receive loot motion, cache markers, life rewards and revenge on full and delta frames", () => {
+  const { host, guest, client, packet, readFrame } = stream();
+  host.drops = [];
+  host.scatter(host.hero, 26, true);
+  host.drop(guest, "heart");
+  Object.assign(guest, { lifeKills: 7, lifeXP: 250, revenge: 0, multi: 3, multiAt: 1 });
+  host.list[3].grade = 4;
+  host.list.at(-1).hoard = 28;
+  assert.ok(readFrame(packet()));
+  assert.equal(client.hero.revenge, 0);
+  assert.equal(client.hero.lifeXP, 250);
+  assert.equal(client.hero.multi, 3);
+  assert.equal(client.list[3].grade, 4);
+  assert.equal(client.list.at(-1).hoard, 28);
+  assert.deepEqual(
+    Array.from(client.drops, (d) => d.value),
+    [15, 7, 3, 1, 0],
+  );
+  assert.ok(client.drops[0].site && client.drops[0].flight);
+  assert.equal(client.drops.at(-1).type, "heart");
+  client.animateLoot(0.03);
+  host.time += 1;
+  host.animateLoot(1);
+  guest.revenge = null;
+  assert.ok(readFrame(packet()));
+  assert.equal(client.hero.revenge, null);
+  assert.equal(client.drops[0].flight, 0);
+});
+
+test("Host migration restores a revenge mark only when the original rival returns", () => {
+  const { Match, env, link, becomeHost, checkpoint, message } = lobby();
+  const arena = new Match("Host", () => {});
+  arena.network = true;
+  const next = arena.replaceSlot(1, true, "Next"),
+    rival = arena.replaceSlot(2, true, "Rival");
+  next.revenge = 2;
+  rival.revenge = 1;
+  link.transfer = {
+    world: checkpoint(arena),
+    slots: [
+      ["old", 0],
+      ["local", 1],
+      ["remote", 2],
+    ],
+  };
+  becomeHost(link);
+  assert.equal(env.match.hero.revenge, null);
+  assert.ok(env.match.list[2].id);
+  message({ presence: { token: "remote" } });
+  message({ join: true, token: "remote", joinId: 1, name: "Rival" });
+  assert.equal(env.match.hero.revenge, 2);
+  assert.equal(env.match.list[2].revenge, 1);
+  message({ release: true, joinId: 1 });
+  assert.equal(env.match.hero.revenge, null);
 });

@@ -270,16 +270,10 @@ const classicArt = (() => {
     path("M33 -4L43 0L33 4Z", "white", ink, 1.6);
     oval(25, 2, 5, 5, "#b66438", ink, 2.3);
     c.restore();
-    if (a.elite) path("M-12 -70L-16 -84L-6 -77L0 -88L7 -77L16 -84L12 -70Z", "#ffcf26", ink, 2);
+    hunterBadge(a, hero ? -96 : -76);
     if (a.blood > 0) oval(0, -6, 34, 34, "#fb46532b", "#922039", 2);
     if (a.wardTime > 0) oval(0, -6, 32, 32, "#ffffff33", "#ffda57", 3);
-    title(
-      archerName(a),
-      0,
-      hero ? -81 : -60,
-      nameSize(a),
-      hero ? "#ffed86" : a.id ? "white" : "#a1faff",
-    );
+    title(archerName(a), 0, hero ? -81 : -60, nameSize(a), hero ? "#ffed86" : a.id ? "white" : "#a1faff");
     const y = hero ? -73 : -52;
     bar(-30, y, 60, 10, Math.max(a.trail, a.hp) / a.max, "#fff4c0");
     if (a.hp > 0) box(-27.5, y + 2.5, (55 * a.hp) / a.max, 5, 3, hero ? "#61f777" : "#ff5667");

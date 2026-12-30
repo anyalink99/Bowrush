@@ -359,7 +359,8 @@ test("Rokot retaliates at both side walls, while cover still stops his shots", (
     for (const level of [1, 30]) {
       for (const covered of [false, true]) {
         const m = new Match("Тест", () => {});
-        const h = m.hero, d = m.list.find((a) => a.name === "Рокот");
+        const h = m.hero,
+          d = m.list.find((a) => a.name === "Рокот");
         m.list = [h, d];
         Object.assign(h, { x, y: covered ? d.y : 100, level, immune: 0 });
         d.delay = 0;
@@ -798,4 +799,265 @@ test("Orbit interception still works across a spatial cell boundary", () => {
   assert.equal(m.shots.length, 1);
   assert.equal(m.shots[0].owner, a);
   assert.ok(a.blockAt > 0);
+});
+
+const { bounty, multiBonus, levelReward, nextLevelXP, hoardLimit, evolutionCards, treasureSites } =
+  vm.runInNewContext(
+    simulation + "\n({bounty,multiBonus,levelReward,nextLevelXP,hoardLimit,evolutionCards,treasureSites})",
+  );
+function floorXP(m) {
+  return m.drops.reduce((sum, d) => sum + (d.type === "gem" ? d.value : 0), 0);
+}
+test("Reward thresholds apply between levels, across lives and inside a four second window", () => {
+  assert.deepEqual([-20, -10, -5, 0, 5, 10, 20, 30].map(levelReward), [0.5, 0.5, 0.75, 1, 1.5, 2, 3, 3]);
+  assert.deepEqual([4, 5, 10, 20, 35, 45].map(bounty), [0, 0.25, 0.5, 1, 1.5, 1.5]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(multiBonus), [0, 0.25, 0.5, 0.75, 1, 1]);
+  const m = duel(),
+    [a, b] = m.list;
+  const cues = [];
+  m.sound = (key) => cues.push(key);
+  for (const [time, n] of [
+    [0, 1],
+    [2, 2],
+    [4, 3],
+    [4.1, 3],
+    [9, 1],
+  ]) {
+    m.time = time;
+    Object.assign(b, { hp: b.max, immune: 0 });
+    m.hit(b, a, 999);
+    assert.equal(a.multi, n);
+  }
+  assert.equal(cues.filter((v) => v === "multi").length, 3);
+  assert.equal(a.lifeKills, 5);
+  assert.equal(a.combo, 0);
+  assert.equal(a.lifeXP, a.xp);
+  m.respawnActor(a);
+  assert.equal(a.lifeKills + a.lifeXP, 0);
+  assert.equal(a.kills, 5);
+});
+test("A rich victim leaves 40 percent on the floor, no skills, and a bounded total", () => {
+  function reward(level, grade, lifeKills, lifeXP, gap = 0) {
+    const m = duel(),
+      [a, b] = m.list;
+    Object.assign(a, { level, next: nextLevelXP(level) });
+    Object.assign(b, { level: level + gap, grade, lifeKills, lifeXP });
+    grant(b, "Орбита");
+    m.hit(b, a, 999);
+    assert.equal(a.orbit, 0);
+    const total = a.xp + floorXP(m);
+    assert.equal(a.xp, Math.round(0.6 * total));
+    return total;
+  }
+  assert.equal(reward(1, 0, 0, 0), 5);
+  const plain = reward(40, 0, 0, 0);
+  assert.ok(plain > 5);
+  assert.ok(reward(40, 0, 0, 900) > plain);
+  assert.ok(reward(40, 0, 10, 0) > plain);
+  assert.ok(reward(40, 0, 0, 0, 5) > plain);
+  assert.ok(reward(40, 0, 0, 0, -5) < plain);
+  assert.ok(reward(40, 4, 35, 99999, 20) <= nextLevelXP(40) * 0.85);
+  assert.ok(reward(1, 4, 35, 99999, 50) < 16);
+});
+test("Gem bursts conserve every denomination off lava, bounce, settle and protect valuable drops", () => {
+  const m = duel();
+  m.scatter({ x: riverX(600, 0), y: 600 }, 26);
+  assert.deepEqual(
+    Array.from(m.drops, (d) => d.value),
+    [15, 7, 3, 1],
+  );
+  assert.equal(floorXP(m), 26);
+  for (let i = 0; i < 80; i++) m.animateLoot(1 / 90);
+  assert.ok(
+    m.drops.every((d) => !d.flight && !lava(d.x, d.y) && !blocks.some((b) => overlap(d.x, d.y, 12, b))),
+  );
+  for (let i = 0; i < 300; i++) m.drop(m.hero, "gem");
+  assert.ok(m.drops.length <= 210);
+  assert.ok(m.drops.some((d) => d.value === 15));
+});
+test("Assists count real HP in the last six seconds and never reward a replacement", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  const c = m.spawn(2, "C"),
+    d = m.spawn(3, "D");
+  Object.assign(b, { level: 16, grade: 2, hp: 100 });
+  Object.assign(a, { level: 16, next: nextLevelXP(16) });
+  m.hit(b, c, 50);
+  m.time = 6.01;
+  m.hit(b, d, 40);
+  m.hit(b, a, 10000);
+  assert.equal(c.xp, 0);
+  assert.ok(d.xp > 0 && d.xp < a.xp);
+  assert.equal(a.kills, 1);
+  assert.equal(d.kills, 0);
+  assert.equal(a.xp + d.xp + floorXP(m), 13);
+  m.respawnActor(b);
+  b.immune = 0;
+  m.hit(b, c, 100);
+  const newcomer = m.replaceSlot(2, true, "new");
+  m.hit(b, a, 10000);
+  assert.equal(newcomer.xp, 0);
+});
+test("PvP revenge remembers slot zero, heals, doubles direct XP once and clears on departure", () => {
+  const m = duel(),
+    a = m.hero;
+  m.network = true;
+  const b = m.replaceSlot(1, true, "B");
+  b.immune = 0;
+  m.hit(b, a, 1000);
+  m.respawnActor(b);
+  assert.equal(b.revenge, 0);
+  b.hp = 30;
+  m.hit(a, b, 1000);
+  assert.equal(b.revenge, null);
+  assert.equal(b.xp, 10);
+  assert.equal(b.hp, 30 + 6 + b.max * 0.2);
+  m.respawnActor(a);
+  assert.equal(a.revenge, 1);
+  m.replaceSlot(1, false);
+  assert.equal(a.revenge, null);
+});
+test("Dragons bank time and human kills then release their entire hoard", () => {
+  const m = new Match("test", () => {}),
+    a = m.hero,
+    d = m.list[CAPACITY];
+  m.drops = [];
+  m.network = true;
+  a.immune = 0;
+  m.treasure(5);
+  assert.equal(d.hoard, 1);
+  m.hit(a, d, 500);
+  assert.equal(d.hoard, 8);
+  m.respawnActor(a);
+  m.drops = [];
+  m.treasure(300);
+  assert.equal(d.hoard, hoardLimit);
+  m.hit(d, a, 1e6);
+  assert.equal(a.xp, 42);
+  assert.equal(floorXP(m), 14 + hoardLimit);
+  assert.equal(d.hoard, 0);
+  m.respawnActor(d);
+  assert.equal(d.hoard, 0);
+});
+test("A cache draws bots during combat and leaves no inaccessible crystals", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  for (const d of treasureSites) assert.ok(!lava(d.x, d.y) && !blocks.some((w) => overlap(d.x, d.y, 14, w)));
+  m.time = 48;
+  m.treasure(0.01);
+  assert.equal(floorXP(m), 13);
+  assert.ok(m.drops.every((d) => d.site));
+  m.drops = [];
+  m.drop({ x: b.x + 120, y: b.y }, "gem", 7, { site: true });
+  m.bot(b, 0.01);
+  assert.equal(b.enemy, a);
+  assert.ok(b.vx > 0.9);
+});
+test("Only a trailing human gets a tapered online bonus, including single gems", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  b.level = 30;
+  assert.equal(m.catchUp(a), 0);
+  m.network = true;
+  assert.equal(m.catchUp(a), 0.5);
+  m.earn(a, 1);
+  m.earn(a, 1);
+  assert.equal(a.xp, 3);
+  a.level = 20;
+  assert.ok(m.catchUp(a) > 0 && m.catchUp(a) < 0.5);
+  a.level = 26;
+  assert.equal(m.catchUp(a), 0);
+  a.level = 50;
+  assert.equal(m.catchUp(b), 0);
+});
+test("Alchemy uses full-health hearts for blood shield first, then XP", () => {
+  const m = duel(),
+    a = m.hero;
+  m.list = [a];
+  m.drop(a, "heart");
+  m.tick(0.01, idle);
+  assert.ok(m.drops.some((d) => d.type === "heart"));
+  grant(a, "Алхимия");
+  a.bloodShield = 1;
+  a.rest = 1;
+  m.tick(0.01, idle);
+  assert.equal(a.blood, 32);
+  assert.equal(a.xp, 0);
+  m.drop(a, "heart");
+  m.tick(0.01, idle);
+  assert.equal(a.blood, a.max * 0.25);
+  assert.equal(a.xp, 0);
+  m.drop(a, "heart");
+  m.tick(0.01, idle);
+  assert.equal(a.xp, 3);
+});
+test("Two successful bots earn champion builds but cannot both become legends", () => {
+  const m = new Match("test", () => {});
+  m.threat = 35;
+  const bots = [m.list[4], m.list[8]];
+  for (const b of bots) {
+    b.lifeKills = 6;
+    m.scaleOpponent(b);
+    assert.ok(evolutionCards.filter((u) => b[u.key] && u[6](b)).length >= 3);
+    assert.equal(
+      Object.values(b.skills).reduce((s, n) => s + n, 0),
+      b.level - 1,
+    );
+    assert.equal(b.lifeXP, 0);
+  }
+  assert.equal(bots[0].grade, 4);
+  assert.equal(bots[1].grade, 3);
+  bots[0].hp = 0;
+  m.scaleOpponent(bots[1]);
+  assert.equal(bots[1].grade, 4);
+  m.respawnActor(bots[0]);
+  assert.ok(bots[0].grade < 4);
+});
+
+test("Mixed hunts with two caches stay close to the previous level curve through 100 kills", () => {
+  // Same opponent rotation and uptake as the reference run on 7225e8f.
+  const baseline = new Map([
+    [10, 5.14],
+    [30, 11.03],
+    [60, 18.47],
+    [100, 27.23],
+  ]);
+  const sums = new Map([...baseline.keys()].map((k) => [k, 0]));
+  const seeded = Object.create(Math);
+  let seed = 1;
+  seeded.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const Arena = vm.runInNewContext(simulation + "\nMatch", { Math: seeded });
+  for (let run = 0; run < 8; run++) {
+    const m = new Arena("Pace", () => {}),
+      a = m.hero;
+    for (let i = 1; i <= 100; i++) {
+      const b = m.list[1 + ((i * 3 + run) % 13)];
+      m.time += i % 6 ? 8 : 2;
+      m.threat = a.level + Math.min(5, Math.floor(a.kills / 12));
+      m.respawnActor(b);
+      b.lifeKills = i % 17 === 0 ? 5 : i % 4 === 0 ? 2 : i % 3 === 0 ? 1 : 0;
+      b.lifeXP = b.lifeKills * 8 + 4;
+      m.scaleOpponent(b);
+      b.immune = 0;
+      m.drops = [];
+      m.fx = [];
+      m.hit(b, a, 1e8);
+      // Five ambient gems per kill, two in three loot piles, one cache per 35 kills.
+      m.earn(a, 5 + (i % 3 ? floorXP(m) : 0));
+      if (i % 35 === 0) {
+        m.drops = [];
+        m.nextTreasure = m.time;
+        m.treasure(0);
+        m.earn(a, floorXP(m));
+      }
+      m.offer();
+      a.pending = 0;
+      a.choices = [];
+      if (sums.has(i)) sums.set(i, sums.get(i) + (a.level + a.xp / a.next) / 8);
+    }
+  }
+  for (const [kills, old] of baseline) {
+    const mean = sums.get(kills);
+    assert.ok(Math.abs(mean - old) < 0.06 * old, kills + " kills gave level " + mean);
+  }
 });

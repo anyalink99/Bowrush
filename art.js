@@ -146,7 +146,16 @@ function dragon(a, t) {
   box(-27, 13, 54, 18, 8, red, shadow, 3);
   for (const x of [-12, 12]) oval(x, 20, 4, 3, shadow);
   c.restore();
-  title(a.name, 0, -122, 19, "#ffd26a");
+  for (let i = 0; i < Math.floor(a.hoard / 3.5); i++) {
+    const side = i % 2 ? 1 : -1,
+      j = Math.floor(i / 2);
+    c.save();
+    c.translate(side * (84 - 16 * j), 29 + j * 10);
+    c.scale(0.7, 0.7);
+    gemShape(7);
+    c.restore();
+  }
+  title(a.name + (a.hoard >= 1 ? "  +" + Math.floor(a.hoard) + " XP" : ""), 0, -122, 19, "#ffd26a");
   bar(-67, -110, 134, 18, a.hp / a.max, "#ff453d");
   title(Math.ceil(a.hp) + " / " + a.max, 0, -101, 12);
   c.restore();
@@ -204,7 +213,7 @@ function archer(a, t) {
   if (a.blood > 0) oval(0, 0, 32, 32, "#ac294517", "#9a3842", 2);
   if (a.wardTime > 0) oval(0, 0, 35, 35, "#ffc04424", "#cd8518", 2.8);
   if (me) path("M-6 -62H6L0 -55Z", col);
-  if (a.elite) path("M-9 -62L-5 -58L0 -64L5 -58L9 -62L7 -55H-7Z", "#eabb4b", ink, 1);
+  hunterBadge(a, phoneLayout() ? -66 : -61);
   title(
     archerName(a),
     0,
@@ -236,7 +245,78 @@ function archer(a, t) {
   oval(16, 0, 5, 5, col);
   c.restore();
 }
+function huntIcon(x, y, scale, skull) {
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  if (skull) {
+    path("M-6 4Q-12 1 -10 -6Q-8 -13 0 -13Q9 -13 10 -6Q12 1 6 4V9H-6Z", "#fff7ea", "#542335", 2);
+    for (const side of [-1, 1]) oval(4 * side, -3, 2.7, 3, "#74233c");
+    path("M-2 6V9M2 6V9", null, ink, 1.7);
+  } else {
+    path("M-10 6L-13 -8L-5 -2L0 -11L5 -2L13 -8L10 6Z", "#ffcb34", "#583920", 2);
+    path("M-8 2H8", null, "#ffef9d", 2);
+    oval(0, -2, 2, 2, "#b84d23");
+  }
+  c.restore();
+}
+function hunterBadge(a, y) {
+  const wanted = bounty(a.lifeKills),
+    skull = match.hero.revenge === a.slot;
+  if (!a.grade && !wanted && !skull) return;
+  const text = [classNames[a.grade], wanted ? "+" + 100 * wanted + "%" : ""].filter(Boolean).join(" ");
+  const size = Math.max(9, nameSize(a) * 0.82);
+  c.font = size + "px Nunito, sans-serif";
+  const width = text ? c.measureText(text).width + 8 : 0;
+  const offset = a === match.hero && !classic ? -8 : 0;
+  const col = ["#8a5228", "#466378", "#504687", "#a53c34", "#813568"][a.grade || 0];
+  if (width) {
+    box(
+      -width / 2,
+      y + offset - size * 0.7,
+      width,
+      size * 1.5,
+      classic ? 7 : 3,
+      col,
+      classic ? ink : null,
+      1,
+    );
+    title(text, 0, y + offset, size, a.grade === 4 ? "#ffe06e" : "white", "center", null);
+  }
+  if (wanted) huntIcon(-width / 2 - 9, y + offset, 0.63, false);
+  if (skull) huntIcon(width ? width / 2 + 9 : 0, y + offset, 0.8, true);
+}
+function gemShape(value) {
+  const rainbow = value === 15,
+    gold = value === 7;
+  const size = rainbow ? 1.38 : gold ? 1.19 : 1;
+  c.scale(size, size);
+  const color = rainbow ? "#ff8fc7" : gold ? "#ffd441" : classic ? "#b495ff" : "#79d8d1";
+  const shadow = rainbow ? "#6447a9" : gold ? "#d97c1b" : classic ? "#624bc0" : "#347d8a";
+  oval(0, 0, 16, 16, gold ? "#ffd34a55" : rainbow ? "#ffe9ff8a" : "#ffffff40");
+  path("M-11 -3L-6 -11H6L11 -3L0 13Z", color, classic ? ink : shadow, 1.8);
+  path("M-10 -3H10L0 12Z", shadow);
+  path("M-5 -3H5L0 12Z", rainbow ? "#57f3ee" : color);
+  path("M-10 -3L-5 -10H1L-5 -3Z", "#fffbee");
+  if (rainbow) {
+    path("M5 -3H10L0 12Z", "#6794fb");
+    path("M-5 -3H5L0 -10Z", "#ffdd5b");
+  }
+  if (gold || rainbow) path("M9 -16L11 -11L15 -10L11 -9L9 -4L8 -9L3 -10L8 -11Z", "#fffdec");
+}
 function crystal(d, t) {
+  if (d.value > 1 || d.flight) {
+    c.save();
+    c.translate(d.x, d.y);
+    oval(0, 8, 10, 4, "#30261536");
+    const bounce =
+      d.flight && !calm.matches ? Math.abs(Math.sin((d.flight * TAU) / 0.72)) * d.flight * 58 : 0;
+    c.translate(0, Math.sin(t * 3 + d.phase) * 2 - bounce);
+    if (d.value > 1) gemShape(d.value);
+    else crystal({ ...d, x: 0, y: 0, flight: 0 }, t);
+    c.restore();
+    return;
+  }
   if (classic) return classicArt.crystal(d, t);
   c.save();
   c.translate(d.x, d.y + Math.sin(t * 3 + d.phase) * 2);
@@ -404,9 +484,26 @@ function hud(m, sticks) {
       );
   for (const b of blocks)
     box(mx + b.x * scale, my + b.y * scale, b.w * scale, b.h * scale, 1, classic ? "#97bace66" : "#b6ab93");
+  const markedSites = [];
+  for (const d of m.drops) {
+    if (!d.site || markedSites.some((site) => dist(site, d) < 210)) continue;
+    markedSites.push(d);
+    c.save();
+    c.translate(mx + d.x * scale, my + d.y * scale);
+    path("M0 -6L5 0L0 6L-5 0Z", "#ffe067", "#7a4c26", 1.6);
+    c.restore();
+  }
   // Players stay visible when several markers overlap.
   for (const v of [...m.list].sort((u, v) => Number(!u.id) - Number(!v.id))) {
     if (v.hp <= 0) continue;
+    const X = mx + v.x * scale,
+      Y = my + v.y * scale;
+    if (v === a && bounty(v.lifeKills)) huntIcon(X, Y - 8, small ? 0.38 : 0.45, false);
+    if (v.dragon && v.hoard >= hoardLimit) oval(X, Y, 7, 7, "#ffca4b66", "#f6aa20", 2);
+    if (v !== a && (a.revenge === v.slot || bounty(v.lifeKills) || v.grade === 4)) {
+      huntIcon(X, Y, small ? 0.46 : 0.55, a.revenge === v.slot);
+      continue;
+    }
     const r = v.dragon ? 4.5 : v.id ? 2.5 : 4;
     const col = v.dragon
       ? classic
@@ -638,6 +735,40 @@ function draw(m, sticks) {
       m.comboTime / 1.65,
       "#ffb32e",
     );
+    c.restore();
+  }
+  const age = Math.max(0, m.time - m.hero.multiAt);
+  if (m.hero.hp > 0 && m.hero.multi >= 2 && age < 1.6) {
+    const n = m.hero.multi;
+    const caption =
+      (["", "", "Двойное", "Тройное", "Четверное", "Пятерное"][n] || "Серия ×" + n) +
+      "  ·  +" +
+      100 * multiBonus(n) +
+      "% XP";
+    const phone = phoneLayout(),
+      tight = phone || vw < 865 || vh < 510;
+    c.save();
+    c.globalAlpha = clamp((1.6 - age) * 3, 0, 1);
+    c.translate(
+      phone ? vw - safe.right - 100 : vw / 2,
+      phone ? Math.max(8, safe.top) + 109 : tight ? 134 : 166,
+    );
+    const scale = calm.matches ? 1 : 1 + 0.16 * Math.sin(clamp(age * 4, 0, 1) * Math.PI);
+    c.scale(scale, scale);
+    const size = tight ? 13 : 18;
+    c.font = size + "px Nunito, sans-serif";
+    const w = c.measureText(caption).width + 22;
+    box(
+      -w / 2,
+      -size * 0.85,
+      w,
+      size * 1.7,
+      classic ? 14 : 5,
+      classic ? "#132f52f2" : "#37322bf2",
+      "#edbb54",
+      1.5,
+    );
+    title(caption, 0, 0, size, "#ffe092", "center", null);
     c.restore();
   }
   if (pointer && !sticks.aim && m.pulse > 0) {

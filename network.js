@@ -68,7 +68,7 @@ async function connectRoom(session) {
     if (link !== session) return;
     session.room = Trystero.joinRoom(
       {
-        appId: "bowrush-public-v3",
+        appId: "bowrush-public-v4",
         identity: "none",
         relayConfig: {
           urls: [
@@ -249,17 +249,29 @@ function becomeHost(session) {
   const transfer = session.transfer;
   session.transfer = null;
   session.recovered = null;
+  session.hunts = [];
   session.reserved = null;
   const own = transfer?.slots.find(([token]) => token === session.token);
   if (own) {
     try {
       match = restoreCheckpoint(transfer.world, own[1], gameSound);
+      // Temporarily vacated seats are bots. Rebind revenge by peer identity, never by seat alone.
+      const tokens = new Map(transfer.slots.map(([token, slot]) => [slot, token]));
+      for (const [token, slot] of transfer.slots) {
+        const actor = match.list[slot];
+        if (tokens.has(actor.revenge)) {
+          session.hunts.push({ token, target: tokens.get(actor.revenge), deaths: actor.deaths });
+          actor.revenge = null;
+        }
+      }
       session.reserved = new Map(transfer.slots.filter(([token]) => token !== session.token));
       // Former hosts and stale seats become bots. Their actor progress can be restored by a returning peer.
       session.recovered = new Map([...session.reserved].map(([token, slot]) => [token, match.list[slot]]));
       for (const slot of session.reserved.values())
         match.replaceSlot(slot, false, slot === 0 ? "Raven" : undefined);
     } catch {
+      session.hunts = [];
+      session.recovered = session.reserved = null;
       match = null;
     }
   } else if (!match?.network || match.hero.slot !== 0 || session.hadRemoteFrame || session.fromGuest) {
@@ -317,12 +329,23 @@ function receiveNetwork(session, id, data) {
         const actor = match.replaceSlot(slot, true, name || "Лучник");
         const recovered = session.recovered?.get(data.token);
         if (recovered) {
-          Object.assign(actor, recovered, { slot, name: actor.name, input: idleInput() });
+          Object.assign(actor, recovered, { slot, name: actor.name, input: idleInput(), damageLog: [] });
           session.recovered.delete(data.token);
         } else restorePlayer(actor, data.progress);
         match.offer(actor);
         peer = { slot, token: data.token, sounds: [] };
         session.peers.set(id, peer);
+        if (session.hunts?.length) {
+          const seats = new Map([...session.peers.values()].map((p) => [p.token, p.slot]));
+          seats.set(session.token, match.hero.slot);
+          session.hunts = session.hunts.filter(({ token, target, deaths }) => {
+            const hunter = match.list[seats.get(token)];
+            if (hunter && hunter.deaths !== deaths) return false;
+            if (!hunter || !seats.has(target)) return true;
+            hunter.revenge = seats.get(target);
+            return false;
+          });
+        }
         setNetworkStatus(
           session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
         );
@@ -501,7 +524,7 @@ function remoteInputs(m, session) {
 }
 
 const fields =
-  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime huntTimer dash".split(
+  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime huntTimer dash grade lifeKills lifeXP hoard revenge multi multiAt".split(
     " ",
   );
 const roundCoord = (v) => Math.round(v * 10) / 10;
@@ -624,7 +647,12 @@ function snapshot(m, p, rows = actorRows(m), shots = shotRows(m)) {
   f.fx = f.fx.slice(-48);
   if (full || m.time - p.lastDrops > 0.15) {
     p.lastDrops = m.time;
-    const drops = m.drops.map((d) => [Math.round(d.x), Math.round(d.y), +(d.type === "heart")]);
+    const drops = m.drops.map((d) => {
+      const row = [Math.round(d.x), Math.round(d.y), d.type === "heart" ? 0 : d.value || 1];
+      if (d.site || d.flight) row.push(+!!d.site);
+      if (d.flight) row.push(Math.round(d.dx), Math.round(d.dy), Math.round(d.flight * 1000));
+      return row;
+    });
     const key = JSON.stringify(drops);
     if (full || key !== p.dropsKey) f.drops = drops;
     p.dropsKey = key;
@@ -842,7 +870,18 @@ function readFrame(f) {
   });
   if (f.hazards) m.hazards = f.hazards.map(([x, y, r, t, duration]) => ({ x, y, r, t, duration }));
   if (f.zones) m.zones = f.zones;
-  if (f.drops) m.drops = f.drops.map(([x, y, type], i) => ({ x, y, type: type ? "heart" : "gem", phase: i }));
+  if (f.drops)
+    m.drops = f.drops.map(([x, y, value, site, dx, dy, flight = 0], i) => ({
+      x,
+      y,
+      value,
+      site,
+      dx,
+      dy,
+      flight: flight / 1000,
+      type: value ? "gem" : "heart",
+      phase: i,
+    }));
   for (const fx of f.fx) {
     if (fx.burstCount) m.burst(fx, fx.color, clamp(fx.burstCount, 1, 24));
     else m.fx.push({ ...fx });
@@ -933,6 +972,7 @@ function guestFrame(now, dt) {
     y: s.predicted.y + s.offsetY,
   });
   interpolate(match, s, dt);
+  match.animateLoot(dt);
   match.animateEffects(dt);
   $("#dash").style.setProperty("--cool", Math.max(0, (100 * a.dashWait) / a.recharge) + "%");
   if (!document.hidden) draw(match, sticks);

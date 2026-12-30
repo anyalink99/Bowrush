@@ -32,6 +32,8 @@ function checkpoint(m) {
     world: JSON.stringify(
       {
         time: m.time,
+        nextTreasure: m.nextTreasure,
+        lastSite: m.lastSite,
         zones: m.zones,
         drops: m.drops,
         shots: m.shots,
@@ -57,9 +59,25 @@ function restoreCheckpoint(data, slot, sound) {
     return value;
   };
   for (const [i, row] of data.actors.entries()) {
-    const a = Object.assign(match.list[i], { reroll: 1, blood: 0 }, JSON.parse(row, decode), {
-      input: idleInput(),
-    });
+    const a = Object.assign(
+      match.list[i],
+      {
+        reroll: 1,
+        blood: 0,
+        lifeKills: 0,
+        lifeXP: 0,
+        grade: 0,
+        hoard: 0,
+        damageLog: [],
+        recentKills: [],
+        revenge: null,
+      },
+      JSON.parse(row, decode),
+      {
+        input: idleInput(),
+      },
+    );
+    if (!a.id || a.level > 1) a.next = nextLevelXP(a.level);
     if (typeof a.orbit === "boolean") a.orbit = Number(a.orbit);
     delete a.bans;
     delete a.exile;
@@ -73,20 +91,32 @@ function restoreCheckpoint(data, slot, sound) {
     fx: [],
     over: false,
   });
+  match.nextTreasure ??= match.time + 48;
   for (const s of match.shots) if (s.spin) s.spin.laps ??= 2;
   return match;
 }
 function playerProgress(a) {
+  // Leaving during the respawn countdown must not revive the defeated build.
+  if (a.hp <= 0) return { kills: a.kills, deaths: a.deaths, dragons: a.dragons, bestCombo: a.bestCombo };
   return Object.fromEntries([
     ...Object.entries(a.skills),
     ["chargedAt", a.chargedAt],
     ["cards", a.choices.map(cardId)],
 
     ["reroll", a.reroll],
-    ...["level", "xp", "next", "hp", "pending", "kills", "deaths", "dragons", "bestCombo"].map((k) => [
-      k,
-      a[k],
-    ]),
+    ...[
+      "level",
+      "xp",
+      "lifeXP",
+      "lifeKills",
+      "next",
+      "hp",
+      "pending",
+      "kills",
+      "deaths",
+      "dragons",
+      "bestCombo",
+    ].map((k) => [k, a[k]]),
   ]);
 }
 function restorePlayer(a, saved) {
@@ -94,9 +124,11 @@ function restorePlayer(a, saved) {
   const integer = (key, low, high, fallback = low) =>
     Number.isSafeInteger(saved[key]) ? clamp(saved[key], low, high) : fallback;
   a.level = integer("level", 1, 10000);
-  a.next = Math.round(16 + 6 * Math.sqrt(a.level - 1) + Math.min(16, a.level - 1));
+  a.next = nextLevelXP(a.level);
   a.xp = integer("xp", 0, a.next - 1);
   a.max += (a.level - 1) * 8;
+  a.lifeXP = integer("lifeXP", 0, 10000000);
+  a.lifeKills = integer("lifeKills", 0, integer("kills", 0, 100000));
   for (const key of ["kills", "deaths", "dragons", "bestCombo", "pending"]) a[key] = integer(key, 0, 100000);
   let remaining = a.level - 1;
   for (const card of upgrades) {

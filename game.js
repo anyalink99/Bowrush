@@ -59,6 +59,7 @@ const volumes = {
   hit: 0.59,
   crit: 0.62,
   kill: 0.39,
+  multi: 0.32,
   arrow: 0.24,
   hurt: 0.36,
   tap: 0.18,
@@ -97,6 +98,24 @@ function sound(which, combo = 0) {
   )
     return;
   played[group] = now;
+  if (which === "multi") {
+    // Two rounded bass impacts. Use the same volume and limiter as the other effects.
+    for (const offset of [0, 0.082]) {
+      const src = audioContext.createOscillator(),
+        gain = audioContext.createGain();
+      const start = now + offset;
+      src.frequency.setValueAtTime((offset ? 245 : 185) + Math.min(5, combo) * 9, start);
+      src.frequency.exponentialRampToValueAtTime(offset ? 124 : 86, start + 0.16);
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(volumes.multi, start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.29);
+      src.connect(gain);
+      gain.connect(master);
+      src.start(start);
+      src.stop(start + 0.3);
+    }
+    return;
+  }
   let key = which;
   if (which === "hit") {
     lastHit = (lastHit + pick([1, 2])) % 3;
@@ -416,9 +435,23 @@ function pause() {
       (link?.code ? '<button id="copyRoom">Код ' + link.code + " · Скопировать ссылку</button>" : "") +
       (link ? '<p id="players"></p>' : "") +
       row("Счёт / смерти", match.hero.kills + " / " + match.hero.deaths) +
+      row("Убийства / XP за жизнь", match.hero.lifeKills + " / " + match.hero.lifeXP) +
       row("Драконов", match.hero.dragons) +
       row("Уровень", match.hero.level) +
       '<div id="build"></div></div>' +
+      "<details><summary>Награды на арене</summary><div class='recipes'>" +
+      row("Кристаллы", "1 · 3 · 7 · 15 XP") +
+      row("Крупный ромб на карте", "Россыпь кристаллов") +
+      row("Золотой круг", "Полное логово") +
+      row("Корона", "От +25% за 5 убийств") +
+      row("Череп", "Месть · ×2 XP и +20% HP") +
+      row("Серия за 4 секунды", "+25% за цель, до +100%") +
+      row("Помощь", "За урон в последние 6 с") +
+      classNames
+        .slice(1)
+        .map((name, i) => row(name, "×" + classReward[i + 1] + " XP"))
+        .join("") +
+      "</div></details>" +
       "<details><summary>Как открыть эволюции</summary><div class='recipes'>" +
       upgrades
         .filter((u) => u.evolution)
@@ -631,6 +664,7 @@ function end() {
     "Конец боя",
     '<p id="result"></p>' +
       row("Счёт", score) +
+      row("Убийства / XP за жизнь", match.hero.lifeKills + " / " + match.hero.lifeXP) +
       row("Драконов", match.hero.dragons) +
       row("Уровень", match.hero.level) +
       row("Лучшая серия", match.bestCombo) +
