@@ -686,7 +686,12 @@ function overlap(x, y, r, b) {
 function clearShot(a, b) {
   const dx = b.x - a.x || 0.001,
     dy = b.y - a.y || 0.001;
+  const x0 = Math.min(a.x, b.x),
+    x1 = Math.max(a.x, b.x),
+    y0 = Math.min(a.y, b.y),
+    y1 = Math.max(a.y, b.y);
   for (const wall of blocks) {
+    if (wall.x > x1 || wall.y > y1 || wall.x + wall.w < x0 || wall.y + wall.h < y0) continue;
     const l = (wall.x - a.x) / dx,
       r = (wall.x + wall.w - a.x) / dx;
     const t = (wall.y - a.y) / dy,
@@ -850,7 +855,26 @@ class Match {
     const old = this.list[slot];
     const a = this.spawn(human ? 0 : slot || 1, name || names[slot - 1] || "Raven");
     this.list.pop();
-    const p = this.place(205);
+    let p = this.place(205);
+    // Bring a new opponent within sight when a safe open approach exists.
+    if (human && this.network) {
+      const other = this.list.find((b) => !b.id && b.hp > 0);
+      if (other)
+        for (let i = 0; i < 32; i++) {
+          const d = rand(345, 430),
+            dir = rand(0, TAU);
+          const q = { x: other.x + d * Math.cos(dir), y: other.y + d * Math.sin(dir) };
+          if (q.x < 44 || q.x > W - 44 || q.y < 44 || q.y > H - 44 || lava(q.x, q.y) || !clearShot(other, q))
+            continue;
+          if (
+            blocks.some((b) => overlap(q.x, q.y, 31, b)) ||
+            this.list.some((b) => b !== old && b.hp > 0 && dist(b, q) < (b.id ? 205 : 340))
+          )
+            continue;
+          p = q;
+          break;
+        }
+    }
     Object.assign(a, p, { slot, color: colors[slot], immune: 2.3 });
     this.list[slot] = a;
     this.shots = this.shots.filter((s) => s.owner !== old);
@@ -930,12 +954,13 @@ class Match {
         dx: Math.cos(a) * v,
         dy: Math.sin(a) * v,
         life: rand(0.16, 0.42),
+        burstCount: i === 0 ? n : 0,
         color,
       });
     }
   }
-  label(p, text, color) {
-    this.fx.push({ x: p.x, y: p.y - 42, dx: 0, dy: -54, life: 0.8, text, color });
+  label(p, text, color, viewer) {
+    this.fx.push({ x: p.x, y: p.y - 42, dx: 0, dy: -54, life: 0.8, text, color, viewer });
   }
   heal(a, n) {
     if (a.hp <= 0) return;
@@ -1032,8 +1057,8 @@ class Match {
     if (!a.id) this.burst(a, "#efbd59", 16);
     this.offer(a);
   }
-  ring(p, r, color) {
-    this.fx.push({ x: p.x, y: p.y - 5, dx: 0, dy: 0, life: 0.27, r, color });
+  ring(p, r, color, impact) {
+    this.fx.push({ x: p.x, y: p.y - 5, dx: 0, dy: 0, life: 0.27, r, color, impact });
   }
   impact(target, by, n, dir, critical, secondary) {
     const big = critical || target.hp <= 0;
@@ -1046,8 +1071,23 @@ class Match {
     by.shake = Math.max(by.shake, big ? 5 : secondary ? 1.4 : 2.7);
     by.pulse = 0.115;
     const color = critical ? "#ffcd26" : secondary ? "#83ffff" : "#fff7c0";
-    this.ring(target, big ? 56 : 36, color);
+    this.ring(target, big ? 56 : 36, color, { dir, big });
     this.cue(by, critical ? "crit" : "hit", by.combo);
+    this.sparks(target, dir, big, color);
+    const sign = by.combo % 2 ? 1 : -1;
+    this.fx.push({
+      x: target.x + sign * 25,
+      y: target.y - 25,
+      dx: sign * rand(20, 62),
+      dy: -164,
+      life: 0.64,
+      viewer: by.slot,
+      text: (critical ? "✦ " : "") + Math.ceil(n),
+      color: critical ? "#ffdf36" : secondary ? "#80ffff" : "white",
+      size: critical ? 36 : secondary ? 21 : 28,
+    });
+  }
+  sparks(target, dir, big, color) {
     for (let i = 0; i < (big ? 13 : 7); i++) {
       const angle = dir + rand(-1.6, 1.6),
         speed = rand(110, 410);
@@ -1061,17 +1101,6 @@ class Match {
         color: i % 2 ? color : "#ff8a17",
       });
     }
-    const sign = by.combo % 2 ? 1 : -1;
-    this.fx.push({
-      x: target.x + sign * 25,
-      y: target.y - 25,
-      dx: sign * rand(20, 62),
-      dy: -164,
-      life: 0.64,
-      text: (critical ? "✦ " : "") + Math.ceil(n),
-      color: critical ? "#ffdf36" : secondary ? "#80ffff" : "white",
-      size: critical ? 36 : secondary ? 21 : 28,
-    });
   }
   get comboBonus() {
     return Math.min(30, this.combo * 3);
@@ -1165,7 +1194,7 @@ class Match {
       if (!by.id) this.impact(target, by, n, dir, critical, secondary);
       if (!target.id) {
         this.cue(target, "hurt");
-        this.label(target, "−" + Math.round(n), "#ff8b79");
+        this.label(target, "−" + Math.round(n), "#ff8b79", target.slot);
       }
     }
     if (target.hp > 0) {
@@ -1251,20 +1280,7 @@ class Match {
           rate: 4.85 * owner.velocity,
         }
       : null;
-    // Bound the live projectile count per archer without starving other shooters.
-    if (this.shots.length >= 26) {
-      const limit = owner.id ? 26 : 144;
-      let count = 0,
-        first;
-      for (const s of this.shots)
-        if (s.owner === owner && s.ttl > 0) {
-          if (!first || (first.spin && !s.spin)) first = s;
-          if (++count >= limit) {
-            first.ttl = 0;
-            break;
-          }
-        }
-    }
+    // Lifetime belongs to the projectile, even during overlapping volleys.
     this.shots.push({
       owner,
       x: origin.x,
@@ -1577,6 +1593,20 @@ class Match {
   arrows(dt) {
     // Process only this step's original shots. Fragments start moving next step.
     const count = this.shots.length;
+    // Index interceptable arrows once per tick. Large orbits must not scan one another.
+    const cells = new Map(),
+      cell = (x, y) => Math.floor(x / 128) + Math.floor(y / 128) * 32;
+    const index = (key, s) => {
+      let group = cells.get(key);
+      if (!group) cells.set(key, (group = new Set()));
+      group.add(s);
+    };
+    const intercept = this.list.some((a) => a.intercept || a.singularity);
+    if (intercept)
+      for (const shot of this.shots) {
+        if (!shot.spin && !shot.owner.dragon) index(cell(shot.x, shot.y), shot);
+      }
+    const guards = this.list.filter((a) => !a.dragon && a.shield && a.hp > 0);
     for (let i = 0; i < count; i++) {
       const s = this.shots[i];
       if (s.ttl <= 0) continue;
@@ -1592,32 +1622,41 @@ class Match {
           (owner.singularity && !s.secondary && !(owner.absorbAt > this.time)))
       ) {
         const absorb = owner.singularity && !s.secondary && !(owner.absorbAt > this.time);
-        for (const other of this.shots) {
-          if (
-            other.owner === owner ||
-            other.ttl <= 0 ||
-            other.spin ||
-            other.owner.dragon ||
-            dist(other, s) > (absorb ? 85 : 32) ||
-            !clearShot(s, other)
-          )
-            continue;
-          if (absorb && dist(other, s) > 32) {
-            other.dx += (s.x - other.x) * dt * 160;
-            other.dy += (s.y - other.y) * dt * 160;
-            continue;
+        const here = cell(s.x, s.y);
+        nearby: for (let j = -1; j <= 1; j++)
+          for (let k = -1; k <= 1; k++) {
+            const group = cells.get(here + j * 32 + k);
+            if (!group) continue;
+            for (const other of group) {
+              if (
+                other.owner === owner ||
+                other.ttl <= 0 ||
+                other.spin ||
+                other.owner.dragon ||
+                dist(other, s) > (absorb ? 85 : 32) ||
+                !clearShot(s, other)
+              )
+                continue;
+              if (absorb && dist(other, s) > 32) {
+                other.dx += (s.x - other.x) * dt * 160;
+                other.dy += (s.y - other.y) * dt * 160;
+                continue;
+              }
+              other.ttl = 0;
+              if (absorb) {
+                s.power = Math.min(s.power + 0.6, 5);
+                owner.absorbAt = this.time + 0.24;
+              } else owner.blockAt = this.time + 0.6 / mastery(owner, "intercept");
+              this.burst(s, "#86cfcd", 4);
+              break nearby;
+            }
           }
-          other.ttl = 0;
-          if (absorb) {
-            s.power = Math.min(s.power + 0.6, 5);
-            owner.absorbAt = this.time + 0.24;
-          } else owner.blockAt = this.time + 0.6 / mastery(owner, "intercept");
-          this.burst(s, "#86cfcd", 4);
-          break;
-        }
       }
       if (s.spin) {
-        if (!this.spinArrow(s, dt)) continue;
+        if (!this.spinArrow(s, dt)) {
+          if (intercept && !s.spin && s.ttl > 0) index(cell(s.x, s.y), s);
+          continue;
+        }
       } else {
         if (s.owner.returning && !s.secondary && !s.back && s.ttl < 0.86) this.turnBack(s);
         if (s.back) {
@@ -1663,6 +1702,10 @@ class Match {
           }
           continue;
         }
+        if (intercept && !s.owner.dragon && cell(x, y) !== cell(s.x, s.y)) {
+          cells.get(cell(s.x, s.y))?.delete(s);
+          index(cell(x, y), s);
+        }
         s.x = x;
         s.y = y;
       }
@@ -1670,10 +1713,13 @@ class Match {
         s.heated = true;
         s.power *= 1.6;
       }
-      const defender = this.list.find(
-        (d) => d !== s.owner && !d.dragon && d.hp > 0 && d.shield && dist(s, d) < 70 && clearShot(s, d),
-      );
-      if (defender && !s.spin && !s.reflected) {
+      const defender =
+        !s.spin &&
+        !s.reflected &&
+        guards.find(
+          (d) => d !== s.owner && !d.dragon && d.hp > 0 && d.shield && dist(s, d) < 70 && clearShot(s, d),
+        );
+      if (defender) {
         s.reflected = true;
         defender.shield--;
         defender.shieldTimer = 6;
@@ -1690,6 +1736,7 @@ class Match {
       }
       for (const a of this.list) {
         if (a === s.owner || (a.dragon && s.owner.id) || a.hp <= 0 || a.dash > 0 || s.seen.has(a)) continue;
+        if (Math.abs(s.x - a.x) > 90 || Math.abs(s.y - a.y) > 100) continue;
         const radius = a.dragon
           ? 60
           : s.owner.dragon
@@ -1991,25 +2038,28 @@ class Match {
       }
     }
   }
-  dash(a, dir) {
+  dash(a, dir, predict = false) {
     a.dir = dir;
     a.dash = 0.15;
     a.dashWait = a.recharge;
-    a.rammed = [];
-    if (a.purge) {
-      const radius = 120 * mastery(a, "purge");
-      for (const s of this.shots)
-        if (s.owner !== a && !s.owner.dragon && !s.spin && dist(s, a) < radius && clearShot(a, s)) s.ttl = 0;
-      this.ring(a, radius, "#72acbc");
+    if (!predict) {
+      a.rammed = [];
+      if (a.purge) {
+        const radius = 120 * mastery(a, "purge");
+        for (const s of this.shots)
+          if (s.owner !== a && !s.owner.dragon && !s.spin && dist(s, a) < radius && clearShot(a, s))
+            s.ttl = 0;
+        this.ring(a, radius, "#72acbc");
+      }
+      if (a.nova) this.volley(a, a, 8 + 4 * a.nova, 1, true);
+      if (a.phase) a.immune = Math.max(a.immune, 0.75);
+      if (a.shadow) a.shadowPos = { x: a.x, y: a.y, at: this.time, until: this.time + 3 };
+      if (a.dashHeal && a.hp < a.max * 0.4 && !(a.bandageAt > this.time)) {
+        a.bandageAt = this.time + 8;
+        this.heal(a, a.max * 0.15);
+      }
+      this.cue(a, "dash");
     }
-    if (a.nova) this.volley(a, a, 8 + 4 * a.nova, 1, true);
-    if (a.phase) a.immune = Math.max(a.immune, 0.75);
-    if (a.shadow) a.shadowPos = { x: a.x, y: a.y, at: this.time, until: this.time + 3 };
-    if (a.dashHeal && a.hp < a.max * 0.4 && !(a.bandageAt > this.time)) {
-      a.bandageAt = this.time + 8;
-      this.heal(a, a.max * 0.15);
-    }
-    this.cue(a, "dash");
     // Reserve a free landing before crossing a wall, including the archer's radius.
     const at = (d) => ({
       x: clamp(a.x + d * Math.cos(dir), 19, W - 19),
@@ -2028,7 +2078,7 @@ class Match {
     }
     a.landing = end;
   }
-  move(a, dt, input) {
+  move(a, dt, input, predict = false) {
     if (a.id) {
       this.bot(a, dt);
       if (a.dashWait <= 0 && a.enemy && (a.evade > 0.22 || (a.ram && dist(a, a.enemy) < 150))) {
@@ -2039,9 +2089,9 @@ class Match {
       a.vx = input.x;
       a.vy = input.y;
       if (input.dash && a.dashWait <= 0) {
-        this.dash(a, a.vx || a.vy ? Math.atan2(a.vy, a.vx) : a.aim);
+        this.dash(a, a.vx || a.vy ? Math.atan2(a.vy, a.vx) : a.aim, predict);
       }
-      if (input.fire && a.delay <= 0) this.shoot(a);
+      if (!predict && input.fire && a.delay <= 0) this.shoot(a);
     }
     const speed = a.speed * (a.slow > 0 ? 0.56 : 1) * (a.colossus ? 0.7 : 1) * (1 - 0.08 * (a.giant || 0));
     a.vx = a.vx * speed + a.shoveX;
@@ -2055,8 +2105,8 @@ class Match {
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       if (f === 1) a.landing = null;
-      this.burst(a, "white", 1);
-      if (a.ram)
+      if (!predict) this.burst(a, "white", 1);
+      if (!predict && a.ram)
         for (const b of this.list) {
           if (
             b === a ||
@@ -2079,7 +2129,7 @@ class Match {
     if (a.dash > 0) a.dash = Math.max(0, a.dash - dt);
     if (a.dash <= 0) {
       for (const b of this.list) {
-        if (b === a || b.hp <= 0 || b.dash > 0) continue;
+        if (b.slot === a.slot || b.hp <= 0 || b.dash > 0) continue;
         const r = dist(a, b);
         if (r >= 52) continue;
         const push = ((52 - r) * 7) / (r || 1);
@@ -2177,7 +2227,7 @@ class Match {
       if (a.rest <= 0 && !a.dragon) this.heal(a, ((a.id ? 2 : 3) + a.max * 0.02 * (a.restHeal || 0)) * dt);
 
       a.recoil = Math.max(0, a.recoil - dt);
-      a.trail = Math.max(a.hp, a.trail - a.max * dt * 1.6);
+      if (a.flash <= 0) a.trail = Math.max(a.hp, a.trail - a.max * dt * 1.6);
       if (a.dragon) {
         this.dragonMind(a);
         continue;
@@ -2214,6 +2264,10 @@ class Match {
     }
     for (const a of this.list) if (!a.dragon) this.companions(dt, a);
     this.arrows(dt);
+    this.animateEffects(dt);
+    for (const a of this.list) if (!a.id && a.hp > 0) this.offer(a);
+  }
+  animateEffects(dt) {
     this.fx = this.fx.filter((f) => {
       if (f.size) f.dy += 265 * dt;
       f.x += f.dx * dt;
@@ -2221,6 +2275,5 @@ class Match {
       f.life -= dt;
       return f.life > 0;
     });
-    for (const a of this.list) if (!a.id && a.hp > 0) this.offer(a);
   }
 }

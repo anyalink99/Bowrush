@@ -230,7 +230,7 @@ const classicArt = (() => {
     c.save();
     c.translate(a.x, a.y);
     c.scale(bodyScale(a), bodyScale(a));
-    const kick = Math.max(0, a.flash) / 0.12;
+    const kick = calm.matches ? 0 : clamp(a.flash / 0.12, 0, 1);
     c.scale(1 + kick * 0.15, 1 - kick * 0.17);
     oval(0, 12, 24, 10, "#23493260");
     if (a.immune > 0) oval(0, -6, 32, 32, "#b5ffff55", "#ebffff", 2);
@@ -274,11 +274,11 @@ const classicArt = (() => {
     if (a.blood > 0) oval(0, -6, 34, 34, "#fb46532b", "#922039", 2);
     if (a.wardTime > 0) oval(0, -6, 32, 32, "#ffffff33", "#ffda57", 3);
     title(
-      a.name + (a.level >= 3 ? " · " + a.level : ""),
+      archerName(a),
       0,
       hero ? -81 : -60,
       Math.max(10, 16 / bodyScale(a)),
-      hero ? (a === match.hero ? "#ffed86" : "#a1faff") : "white",
+      hero ? "#ffed86" : a.id ? "white" : "#a1faff",
     );
     const y = hero ? -73 : -52;
     bar(-30, y, 60, 10, Math.max(a.trail, a.hp) / a.max, "#fff4c0");
@@ -326,90 +326,10 @@ const classicArt = (() => {
     c.globalAlpha = 1;
     path("M-29 0H0", null, ink, 5);
     path("M-29 0H0", null, col, 2.5);
-    path("M-5 -5L7 0L-5 5Z", "white", ink);
+    path("M-5 -5L7 0L-5 5Z", a === match.hero ? "#fff092" : a.id ? "#ff8487" : "#ff72bf", ink);
+    if (a.fire || a.frost || a.poison) oval(-12, 0, 3.8, 3.8, elementColor(a), ink, 1);
     path("M-19 0L-26 -5H-34L-30 0L-34 5H-26Z", col, ink, 1.7);
     c.restore();
   }
-  function hud(m, sticks) {
-    const a = m.hero,
-      small = vw < 865 || vh < 510;
-    const ranking = m.list.filter((a) => !a.dragon).sort((a, b) => b.kills - a.kills || b.level - a.level);
-    const panel = "#122d50d9",
-      mid = vw / 2;
-    const len = small ? Math.min(182, vw * 0.45) : 268;
-    box(mid - len / 2 - 9, 12, len + 18, 57, 17, panel, ink);
-    title("Ур. " + a.level, mid - len / 2 + 6, 30, 16, "#69efff", "left");
-    title(a.xp + " / " + a.next + " XP", mid + len / 2 - 6, 30, 14, "white", "right");
-    bar(mid - len / 2, 44, len, 16, a.xp / a.next, "#21dfff");
-    const boardX = vw - 194;
-    if (!small) {
-      box(boardX, 15, 178, 143, 17, panel, ink);
-      title(
-        m.network ? "Онлайн " + m.list.filter((v) => !v.id).length + " / 14" : "Лидеры арены",
-        boardX + 89,
-        37,
-        17,
-        "#ffdc57",
-      );
-      const top = ranking.slice(0, 4);
-      if (!top.includes(a)) top[3] = a;
-      top.forEach((v, i) => {
-        const y = 66 + i * 24,
-          col = v === a ? "#ffe96b" : v.id ? "white" : "#8dfdff";
-        title(ranking.indexOf(v) + 1 + ".", boardX + 15, y, 15, col, "left");
-        title(v.name.slice(0, 11), boardX + 43, y, 15, col, "left");
-        title(v.kills, boardX + 157, y, 16, col);
-      });
-    } else {
-      box(vw - 78, 15, 69, 46, 15, panel, ink);
-      title("× " + a.kills, vw - 44, 38, 16, "#ffdc57");
-    }
-    const scale = small ? 0.043 : 0.071,
-      mx = small ? 12 : 19,
-      my = small ? 78 : vh - 134;
-    box(mx, my, W * scale, H * scale, 10, panel, ink);
-    for (let y = 0; y < H; y += 18)
-      for (const side of [0, 1])
-        box(
-          mx + (riverX(y, side) - 66) * scale,
-          my + y * scale,
-          132 * scale,
-          2,
-          0,
-          bridgeAt(y) ? "#f4b372" : "#f75c1f",
-        );
-    for (const b of blocks) box(mx + b.x * scale, my + b.y * scale, b.w * scale, b.h * scale, 1, "#97bace66");
-    for (const v of m.list)
-      if (v.hp > 0)
-        oval(
-          mx + v.x * scale,
-          my + v.y * scale,
-          v.dragon ? 5 : v.id ? 2.5 : 4,
-          v.dragon ? 5 : v.id ? 2.5 : 4,
-          v.dragon ? "#fe9a17" : v.id ? "#ff6862" : v === a ? "#fff" : "#59ecff",
-          v.dragon ? "#631827" : v === a ? "#ffe327" : null,
-          2,
-        );
-    if (!small) {
-      const hx = touch ? 179 : 94,
-        hy = 39;
-      box(hx - (touch ? 97 : 10), hy - 20, 194, 41, 14, panel, ink);
-      const x = touch ? hx - 86 : hx;
-      bar(x, hy - 10, 174, 21, a.hp / a.max, a.hp / a.max > 0.3 ? "#43dc6b" : "#ff5152");
-      title(Math.ceil(a.hp) + " / " + a.max, x + 87, hy, 14);
-    }
-    if (small) {
-      const hw = Math.min(138, vw * 0.39);
-      bar(mid - hw / 2, 71, hw, 13, a.hp / a.max, a.hp / a.max > 0.3 ? "#43dc6b" : "#ff5152");
-    }
-    if (touch) {
-      for (const [side, stick] of Object.entries(sticks)) {
-        const x = stick ? stick.x : side === "move" ? 82 : vw - 82,
-          y = stick ? stick.y : vh - (m.choices.length && vw <= vh ? 290 : 83);
-        oval(x, y, 51, 51, "#152a493d", "#fffa", 3);
-        oval(x + (stick?.dx || 0) * 42, y + (stick?.dy || 0) * 42, 22, 22, "#fffd", ink, 2);
-      }
-    }
-  }
-  return { makeTerrain, archer, crystal, arrow, hud };
+  return { makeTerrain, archer, crystal, arrow };
 })();

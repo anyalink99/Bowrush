@@ -252,6 +252,7 @@ function applyTheme() {
   if (match) {
     makeTerrain();
     terrainReady = true;
+    if (state === "pause") draw(match, sticks);
   }
 }
 for (let i = 0; i < 24; i++) {
@@ -721,37 +722,37 @@ function controls() {
   return { x: x / len, y: y / len, aim, fire, dash: dashing };
 }
 let last = performance.now();
-function update(now) {
+function update(now, paint = true) {
   const active = state === "play";
   if (!active && !(link && match && state === "pause")) {
     last = now;
     return;
   }
-  if (link && !link.host) guestFrame(now);
+  const dt = clamp((now - last) / 1000, 0, document.hidden ? 1 : 0.25);
+  if (link && !link.host) guestFrame(now, dt);
   else {
-    let dt = clamp((now - last) / 1000, 0, 0.1);
     const input = active ? controls() : idleInput();
-    while (dt > 0) {
-      const step = Math.min(1 / 90, dt);
-      match.tick(step, input);
-      dt -= step;
+    const steps = stepsFor(match, dt);
+    for (let i = 0; i < steps; i++) {
+      if (link?.host) remoteInputs(match, link);
+      match.tick(STEP, input);
       singleShot = dashing = input.dash = false;
     }
     const a = match.hero;
     if (link?.host) hostFrame(now);
-    if (!active && !document.hidden) draw(match, sticks);
-    if (active) {
+    if (paint && !active && !document.hidden) draw(match, sticks);
+    if (active && paint) {
       $("#dash").style.setProperty("--cool", Math.max(0, (100 * a.dashWait) / a.recharge) + "%");
       draw(match, sticks);
       if (match.over) end();
       else syncTray();
     }
   }
-  if (!active && link && !document.hidden) drawBuild();
+  if (paint && !active && link && !document.hidden) drawBuild();
   last = now;
 }
 function frame(now) {
-  update(now);
+  update(performance.now());
   if (match && now - lastSaved > 3000) {
     saveRun();
     lastSaved = now;
@@ -759,8 +760,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 setInterval(() => {
-  if (document.hidden && link?.host && match) update(performance.now());
-}, 40);
+  if (link?.host && match) update(performance.now(), false);
+}, 1000 * STEP);
 requestAnimationFrame(frame);
 
 openInvite();

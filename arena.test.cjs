@@ -730,3 +730,43 @@ test("Small differences in target distance do not make a bot change its mind", (
   m.bot(b, 0.01);
   assert.equal(b.enemy, other);
 });
+
+test("Large volleys and fragments never retire earlier player or bot projectiles", () => {
+  const m = duel();
+  for (const a of m.list) {
+    a.orbit = 5;
+    a.count = 7;
+    for (let i = 0; i < 32; i++) m.shoot(a);
+    for (let i = 0; i < 96; i++) m.launch(a, a, i / 15, 0.5, true);
+  }
+  const first = m.shots[0];
+  assert.equal(m.shots.length, 640);
+  assert.ok(m.shots.every((s) => s.ttl > 0));
+  for (let i = 0; i < 5; i++) m.arrows(1 / 90);
+  assert.equal(m.shots.length, 640);
+  assert.ok(m.shots.includes(first));
+  assert.ok(first.spin.angle > 0);
+});
+test("A five-lap orbit retains every arrow until the final revolution even beyond the old cap", () => {
+  const m = duel(),
+    a = m.hero;
+  m.list.length = 1;
+  Object.assign(a, { x: 1120, y: 800, orbit: 5, intercept: 1 });
+  for (let i = 0; i < 200; i++) m.launch(a, a, i * 0.02);
+  const dt = (2 * Math.PI) / m.shots[0].spin.rate / 60;
+  for (let i = 0; i < 299; i++) m.arrows(dt);
+  assert.equal(m.shots.length, 200);
+  m.arrows(dt);
+  assert.equal(m.shots.length, 0);
+});
+test("Orbit interception still works across a spatial cell boundary", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  Object.assign(a, { x: 1020, orbit: 1, intercept: 1 });
+  m.launch(a, a, 0);
+  m.launch(b, { x: 1033, y: a.y }, Math.PI);
+  m.arrows(1 / 90);
+  assert.equal(m.shots.length, 1);
+  assert.equal(m.shots[0].owner, a);
+  assert.ok(a.blockAt > 0);
+});

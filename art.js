@@ -183,6 +183,8 @@ function makeTerrain() {
   }
   c = main;
 }
+const archerName = (a) => a.name + " · " + a.level;
+const elementColor = (a) => (a.fire ? "#ff8535" : a.frost ? "#8ae6ff" : "#86d555");
 function archer(a, t) {
   if (classic) return classicArt.archer(a, t);
   const me = a === match.hero,
@@ -191,13 +193,30 @@ function archer(a, t) {
   c.translate(a.x, a.y);
   c.scale(bodyScale(a), bodyScale(a));
   oval(0, 15, 22, 6, "#29261c33");
-  if (a.immune > 0 || a.slow > 0 || a.blood > 0 || a.wardTime > 0)
-    oval(0, 0, 28, 28, "#ffffff55", a.blood > 0 ? "#9a3842" : "#fffaf0", 2);
+  if (a.slow > 0) oval(0, 13, 25, 9, "#79d7ea99", "#32839e", 2);
+  if (a.immune > 0) oval(0, 0, 29, 29, "#cbeeff66", "#fffdf1", 2.5);
+  if (a.blood > 0) oval(0, 0, 32, 32, "#ac294517", "#9a3842", 2);
+  if (a.wardTime > 0) oval(0, 0, 35, 35, "#ffc04424", "#cd8518", 2.8);
   if (me) path("M-6 -62H6L0 -55Z", col);
   if (a.elite) path("M-9 -62L-5 -58L0 -64L5 -58L9 -62L7 -55H-7Z", "#eabb4b", ink, 1);
-  title(a.name, 0, -46, 12, ink, "center", "#e6dfce");
+  title(
+    archerName(a),
+    0,
+    -46,
+    Math.max(10, 16 / bodyScale(a)),
+    me || a.id ? ink : "#773768",
+    "center",
+    "#e6dfce",
+  );
   box(-29, -38, 58, 6, 3, ink);
+  if (a.trail > a.hp) box(-28, -37, 56 * clamp(a.trail / a.max, 0, 1), 4, 2, "#ffcf72");
   box(-28, -37, 56 * clamp(a.hp / a.max, 0, 1), 4, 2, col);
+  // Only the body reacts. Keep the name and health bar steady.
+  if (a.flash > 0 && !calm.matches) {
+    const kick = clamp(a.flash / 0.12, 0, 1);
+    c.translate(0, -3 * kick);
+    c.scale(1 + 0.16 * kick, 1 - 0.19 * kick);
+  }
   for (const k of [-1, 1]) box(k * 8 - 5, 5 + k * Math.sin(a.walk) * 2, 10, 13, 4, ink);
   c.rotate(a.aim);
   c.translate(-a.recoil * 25, 0);
@@ -226,15 +245,19 @@ function crystal(d, t) {
 function arrow(s) {
   if (classic) return classicArt.arrow(s);
   const a = s.owner,
-    color = a === match.hero ? ink : "#7e342b";
+    color = a === match.hero ? ink : a.id ? "#7e342b" : "#773768";
   c.save();
   c.translate(s.x, s.y);
   c.rotate(Math.atan2(s.dy, s.dx));
-  const size = (a.size + 0.14 * (a.giant || 0)) * (s.secondary ? 0.72 : 1);
+  const size = (a.size + 0.14 * (a.giant || 0)) * (s.secondary ? 0.84 : 1);
   c.scale(size, size);
+  const elemental = a.fire || a.frost || a.poison;
+  c.globalAlpha = elemental ? 0.42 : 0.21;
+  path("M-4 -4L-65 0L-4 4Z", elemental ? elementColor(a) : color);
+  c.globalAlpha = 1;
   path("M-34 0H0M-25 0L-34 -6M-25 0L-34 6", null, color, 3.4);
   path("M-6 -6L8 0L-6 6Z", color);
-  if (a.fire || a.frost || a.poison) oval(-26, 0, 4, 4, a.fire ? "#e47a36" : a.frost ? "#87d8e6" : "#668c50");
+  if (elemental) oval(-26, 0, 4, 4, elementColor(a), color, 1.3);
   c.restore();
 }
 function resize() {
@@ -264,65 +287,117 @@ function camera(a) {
   camY = clamp(a.y - vh / zoom / 2, -120, Math.max(-120, H - vh / zoom + 125));
 }
 function hud(m, sticks) {
-  if (classic) return classicArt.hud(m, sticks);
   const a = m.hero,
     small = vw < 865 || vh < 510;
-  const ranking = m.list.filter((a) => !a.dragon).sort((a, b) => b.kills - a.kills || b.level - a.level);
-  const mid = vw / 2,
-    len = small ? Math.min(170, vw * 0.45) : 245;
-  if (small) box(mid - len / 2 - 8, 8, len + 16, 64, 7, "#fffaf0db");
-  title("Уровень " + a.level, mid, 24, 16, ink, "center", "#e6dfce");
-  box(mid - len / 2, 38, len, 7, 4, "#958c77");
-  if (a.xp > 0) box(mid - len / 2, 38, (len * a.xp) / a.next, 7, 4, "#368492");
+  const panel = classic ? "#122d50e6" : "#fffaf0eb",
+    edge = classic ? ink : null,
+    fg = classic ? "white" : ink,
+    own = classic ? "#ffe96b" : "#267278",
+    rival = classic ? "#91f7ff" : "#81386c",
+    mid = vw / 2,
+    len = small ? Math.min(182, vw * 0.49) : 252;
+  const label = (str, x, y, size, color = fg, align = "center") => title(str, x, y, size, color, align, edge);
+  const plate = (x, y, w, h) => box(x, y, w, h, classic ? 15 : 7, panel, edge);
+  const narrow = vw < 375;
+  plate(mid - len / 2 - 8, 9, len + 16, small ? 77 : 62);
+  label("Ур. " + a.level, mid - len / 2 + 3, 26, narrow ? 12 : 15, classic ? "#69efff" : "#267278", "left");
+  label(a.xp + " / " + a.next + " XP", mid + len / 2 - 3, 26, narrow ? 11 : 13, fg, "right");
+  if (classic) bar(mid - len / 2, 41, len, small ? 12 : 16, a.xp / a.next, "#21dfff");
+  else {
+    box(mid - len / 2, 43, len, 8, 4, "#c9bfa9");
+    if (a.xp > 0) box(mid - len / 2, 43, (len * a.xp) / a.next, 8, 4, "#368492");
+  }
+  const hw = small ? len : 174,
+    hx = small ? mid - len / 2 : classic ? 94 : 27,
+    hy = small ? 68 : 38;
+  if (!small) plate(hx - 10, hy - 19, hw + 20, 38);
+  const low = a.hp / a.max <= 0.3;
+  bar(
+    hx,
+    hy - 10,
+    hw,
+    20,
+    a.hp / a.max,
+    classic ? (low ? "#ff5152" : "#43dc6b") : low ? "#ce5742" : "#368492",
+  );
   title(
-    Math.ceil(a.hp) + " / " + a.max + " HP" + (a.blood >= 1 ? "  +" + Math.floor(a.blood) : ""),
-    mid,
-    61,
-    13,
-    ink,
-    "center",
-    "#e6dfce",
+    Math.max(0, Math.ceil(a.hp)) + " / " + a.max + (a.blood >= 1 ? "  +" + Math.floor(a.blood) : ""),
+    hx + hw / 2,
+    hy,
+    small ? 12 : 14,
   );
   if (!small) {
-    box(vw - 188, 76, 170, 113, 8, "#fffaf0db");
+    const x = vw - 194,
+      y = classic ? 15 : 76;
+    plate(x, y, 178, 143);
+    const ranking = m.list.filter((v) => !v.dragon).sort((a, b) => b.kills - a.kills || b.level - a.level);
+    label(
+      m.network ? "Онлайн " + ranking.filter((v) => !v.id).length + " / 14" : "Лидеры арены",
+      x + 89,
+      y + 21,
+      16,
+      classic ? "#ffdc57" : ink,
+    );
     const top = ranking.slice(0, 4);
     if (!top.includes(a)) top[3] = a;
     top.forEach((v, i) => {
-      const col = v === a ? "#267278" : ink;
-      title(
-        ranking.indexOf(v) + 1 + ". " + v.name.slice(0, 10),
-        vw - 175,
-        96 + i * 24,
-        14,
-        col,
-        "left",
-        null,
-      );
-      title(v.kills, vw - 32, 96 + i * 24, 14, col, "right", null);
+      const col = v === a ? own : v.id ? fg : rival,
+        row = y + 50 + i * 24;
+      label(ranking.indexOf(v) + 1 + ".", x + 11, row, 14, col, "left");
+      let name = v.name;
+      c.font = "14px Nunito, sans-serif";
+      while (name.length > 1 && c.measureText(name).width > 96) name = name.slice(0, -1);
+      label(name, x + 39, row, 14, col, "left");
+      label(v.kills, x + 165, row, 14, col, "right");
     });
-  } else title("× " + a.kills, vw - 36, 71, 14, ink, "center", "#e6dfce");
-  const scale = small ? 0.037 : 0.065,
-    mx = 18,
-    my = small ? 64 : vh - 124;
-  box(mx, my, W * scale, H * scale, 6, "#fffaf0cb");
-  for (let y = 0; y < H; y += 20)
-    if (!bridgeAt(y))
-      for (const side of [0, 1])
-        box(mx + (riverX(y, side) - 66) * scale, my + y * scale, 132 * scale, 2, 0, "#ca815a");
-  for (const b of blocks) box(mx + b.x * scale, my + b.y * scale, b.w * scale, b.h * scale, 1, "#b6ab93");
-  for (const v of m.list)
-    if (v.hp > 0) {
-      const r = v.dragon ? 4 : v.id ? 2.5 : 4;
-      oval(
-        mx + v.x * scale,
-        my + v.y * scale,
-        r,
-        r,
-        v.dragon ? ink : v === a ? "#368492" : "#be5745",
-        v === a ? ink : null,
-        1.5,
+  } else {
+    const x = classic ? vw - 40 : 39;
+    plate(x - 29, 14, 58, 40);
+    label("× " + a.kills, x, 34, 14, classic ? "#ffdc57" : ink);
+  }
+  const scale = small ? Math.max(0.019, Math.min(0.043, (vw * 0.245 - 18) / W)) : 0.071,
+    mx = small ? 9 : 18,
+    my = small ? 89 : vh - (m.choices.length && vw < 1190 ? 280 : 134);
+  plate(mx, my, W * scale, H * scale);
+  for (let y = 0; y < H; y += 18)
+    for (const side of [0, 1])
+      box(
+        mx + (riverX(y, side) - 66) * scale,
+        my + y * scale,
+        132 * scale,
+        2,
+        0,
+        bridgeAt(y) ? (classic ? "#f4b372" : "#896340") : classic ? "#f75c1f" : "#d67c54",
       );
-    }
+  for (const b of blocks)
+    box(mx + b.x * scale, my + b.y * scale, b.w * scale, b.h * scale, 1, classic ? "#97bace66" : "#b6ab93");
+  // Players stay visible when several markers overlap.
+  for (const v of [...m.list].sort((u, v) => Number(!u.id) - Number(!v.id))) {
+    if (v.hp <= 0) continue;
+    const r = v.dragon ? 4.5 : v.id ? 2.5 : 4;
+    const col = v.dragon
+      ? classic
+        ? "#fe9a17"
+        : "#594636"
+      : v.id
+        ? classic
+          ? "#ff6862"
+          : "#be5745"
+        : v === a
+          ? classic
+            ? "white"
+            : "#368492"
+          : rival;
+    oval(
+      mx + v.x * scale,
+      my + v.y * scale,
+      r,
+      r,
+      col,
+      v === a ? (classic ? "#ffe327" : ink) : !v.id || v.dragon ? ink : null,
+      1.5,
+    );
+  }
   if (touch) {
     for (const [side, stick] of Object.entries(sticks)) {
       const x = stick ? stick.x : side === "move" ? 82 : vw - 82,
@@ -364,6 +439,22 @@ function effect(f) {
   c.save();
   c.globalAlpha = Math.min(1, f.life * 6);
   if (f.r) {
+    if (!classic && f.impact && f.life > 0.15 && !calm.matches) {
+      c.save();
+      c.translate(f.x, f.y);
+      c.rotate(f.impact.dir);
+      const pop = (f.life - 0.15) / 0.12;
+      c.globalAlpha = pop;
+      const scale = (f.impact.big ? 1.32 : 1) * (1.36 - pop * 0.6);
+      c.scale(scale, scale);
+      path(
+        "M-51 0L-11 -7L-18 -26L0 -12L16 -34L13 -6L49 0L12 6L23 24L0 11L-12 26L-10 6Z",
+        "#fffbe5",
+        "#a65523",
+        2.1,
+      );
+      c.restore();
+    }
     const t = 1 - f.life / 0.27;
     oval(f.x, f.y, f.r * t, f.r * t, "transparent", f.color, 6 * (1 - t) + 0.3);
     if (t < 0.48) {
@@ -457,7 +548,7 @@ function draw(m, sticks) {
     arrow(s);
   }
   for (const f of m.fx) if (!f.text) effect(f);
-  for (const f of m.fx) if (f.text) effect(f);
+  for (const f of m.fx) if (f.text && (f.viewer == null || f.viewer === m.hero.slot)) effect(f);
   c.restore();
   hud(m, sticks);
   if (m.hero.hp <= 0 && m.network) {
@@ -472,7 +563,13 @@ function draw(m, sticks) {
     m.list.some((a) => a.dragon && a.hp > 0)
   ) {
     const timer = Math.max(0, Math.ceil(m.hero.huntTimer));
-    title("ОХОТА ДРАКОНОВ  ·  " + timer + " с", vw / 2, 135, 14, timer < 3 ? "#ff7258" : "#ffd170");
+    title(
+      "ОХОТА ДРАКОНОВ  ·  " + timer + " с",
+      vw / 2,
+      vw < 470 ? 159 : 135,
+      14,
+      timer < 3 ? "#ff7258" : "#ffd170",
+    );
   }
   if (m.combo >= 2) {
     c.save();
@@ -481,7 +578,7 @@ function draw(m, sticks) {
       "СЕРИЯ ×" + m.combo + "  +" + m.comboBonus + "%",
       vw / 2,
       vw < 865 ? 104 : 96,
-      (vw < 865 ? 15 : 19) + m.pulse * 36,
+      (vw < 470 ? 12 : vw < 865 ? 15 : 19) + m.pulse * (vw < 470 ? 12 : 36),
       "#ffe24b",
     );
     bar(vw / 2 - 53, vw < 865 ? 117 : 112, 106, 8, m.comboTime / 1.65, "#ffb32e");

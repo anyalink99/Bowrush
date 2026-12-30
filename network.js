@@ -7,7 +7,11 @@ const searchTime = 1500;
 function stopLink() {
   const session = link;
   link = null;
+  const badge = document.querySelector("#networkBadge");
+  if (badge) delete badge.dataset.quality;
   if (!session) return;
+  if (session.host) for (const id of session.peers.keys()) transmit(session, id, { depart: true });
+  else if (session.peer) transmit(session, session.peer, { release: true, joinId: session.joinId });
   clearInterval(session.timer);
   clearTimeout(session.retry);
   if (session.room) Promise.resolve(session.room.leave()).catch(() => {});
@@ -17,7 +21,7 @@ function transmit(session, id, data) {
   return session.channel.send(data, { target: id }).catch(() => {});
 }
 function sendNet(data) {
-  if (link?.peer && !link.host) return transmit(link, link.peer, data);
+  if (link?.peer && !link.host) return transmit(link, link.peer, { joinId: link.joinId, ...data });
 }
 
 function loadNetwork() {
@@ -64,7 +68,7 @@ async function connectRoom(session) {
     if (link !== session) return;
     session.room = Trystero.joinRoom(
       {
-        appId: "bowrush-public-v2",
+        appId: "bowrush-public-v3",
         identity: "none",
         relayConfig: {
           urls: [
@@ -125,6 +129,7 @@ function forgetPeer(session, id) {
     );
   }
   if (session.peer === id) {
+    session.rtt = undefined;
     if (match && session.hadRemoteFrame) session.progress = playerProgress(match.hero);
     session.peer = null;
     session.welcomed = false;
@@ -134,7 +139,7 @@ function forgetPeer(session, id) {
 }
 
 // Keep the most populated arena. If both just started with bots, prefer the older one.
-// Older releases compare only tokens, so use the same ordering when talking to them.
+// Tokens break ties when room ages are identical.
 function hostOrder(a, b) {
   if (a.created && b.created) {
     const difference = a.seats - b.seats || b.created - a.created;
@@ -145,6 +150,7 @@ function hostOrder(a, b) {
 function maintainRoom(session) {
   if (link !== session) return;
   const now = performance.now();
+  updateLatency(session, now);
   if (!session.room) {
     if (!session.host && now - session.joined >= searchTime) becomeHost(session);
     return;
@@ -155,6 +161,18 @@ function maintainRoom(session) {
   const hosts = [...session.known]
     .filter(([id, p]) => p.host && !session.cooldown.has(id))
     .sort((a, b) => hostOrder(a[1], b[1]));
+  if (
+    session.peer &&
+    session.hadRemoteFrame &&
+    now - session.received > 1500 &&
+    now - (session.known.get(session.peer)?.seen ?? 0) > 1400
+  ) {
+    // A vanished host is different from a slow simulation with live heartbeats.
+    const id = session.peer;
+    session.cooldown.set(id, now + 6500);
+    forgetPeer(session, id);
+    return;
+  }
   if (session.peer) {
     if (
       session.known.get(session.peer)?.host === false ||
@@ -175,7 +193,7 @@ function maintainRoom(session) {
       hostOrder(available[1], { created: session.created, seats: session.peers.size, token: session.token }) <
         0)
   ) {
-    if (match) session.progress = playerProgress(match.hero);
+    if (match && (session.host || session.hadRemoteFrame)) session.progress = playerProgress(match.hero);
     session.fromGuest = !!session.hadRemoteFrame;
     session.host = false;
     for (const peer of session.peers.values()) match.replaceSlot(peer.slot, false);
@@ -189,7 +207,8 @@ function maintainRoom(session) {
     session.welcomed = false;
     session.version = -1;
     session.cards = [];
-    session.lastFrame = -1;
+    resetStream(session);
+    session.joinId = (session.joinId || 0) + 1;
     requestSlot(session, session.peer);
     return;
   }
@@ -209,16 +228,28 @@ function maintainRoom(session) {
 }
 
 function requestSlot(session, id) {
-  transmit(session, id, { join: true, token: session.token, name: stats.name, progress: session.progress });
+  transmit(session, id, {
+    join: true,
+    gzip: typeof DecompressionStream !== "undefined",
+    joinId: session.joinId,
+    token: session.token,
+    name: stats.name,
+    progress: session.progress,
+  });
 }
 
 function becomeHost(session) {
   session.host = true;
+  session.sent = 0;
+  session.checkpointAt = 0;
   setNetworkStatus(
     session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
   );
   session.welcomed = false;
   const transfer = session.transfer;
+  session.transfer = null;
+  session.recovered = null;
+  session.reserved = null;
   const own = transfer?.slots.find(([token]) => token === session.token);
   if (own) {
     try {
@@ -245,12 +276,35 @@ function becomeHost(session) {
 
 function receiveNetwork(session, id, data) {
   if (session !== link || !data || typeof data !== "object") return;
+  if (Number.isFinite(data.ping)) transmit(session, id, { pong: data.ping });
+  if (Number.isFinite(data.pong)) {
+    const info = session.host ? session.peers.get(id) : id === session.peer ? session : null;
+    if (info && info.pingAt === data.pong) {
+      const ms = performance.now() - data.pong;
+      info.rtt = info.rtt === undefined ? ms : info.rtt * 0.68 + ms * 0.32;
+      info.pongAt = performance.now();
+    }
+  }
   if (data.presence && typeof data.presence.token === "string" && data.presence.token.length <= 48) {
     session.known.set(id, { ...data.presence, seen: performance.now() });
   }
   if (session.host) {
-    if (data.join === true && typeof data.token === "string" && data.token === session.known.get(id)?.token) {
+    if (
+      data.join === true &&
+      Number.isSafeInteger(data.joinId) &&
+      typeof data.token === "string" &&
+      data.token === session.known.get(id)?.token
+    ) {
       let peer = session.peers.get(id);
+      if (!peer) {
+        const duplicate = [...session.peers].find(([key, p]) => key !== id && p.token === data.token);
+        if (duplicate) {
+          peer = duplicate[1];
+          session.peers.delete(duplicate[0]);
+          session.peers.set(id, peer);
+          peer.full = true;
+        }
+      }
       if (!peer) {
         const reserved = session.reserved?.get(data.token);
         const first = match.list.findIndex((a) => a.id && !a.dragon);
@@ -267,28 +321,37 @@ function receiveNetwork(session, id, data) {
           session.recovered.delete(data.token);
         } else restorePlayer(actor, data.progress);
         match.offer(actor);
-        peer = { slot, token: data.token, inputTime: 0, sounds: [] };
+        peer = { slot, token: data.token, sounds: [] };
         session.peers.set(id, peer);
         setNetworkStatus(
           session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
         );
       }
-      transmit(session, id, { welcome: peer.slot });
+      if (peer.joinId > data.joinId) return;
+      if (peer.joinId !== data.joinId) {
+        Object.assign(peer, {
+          joinId: data.joinId,
+          gzip: data.gzip === true,
+          seq: 0,
+          ack: 0,
+          queued: 0,
+          inputs: [],
+          full: true,
+          lastAck: 0,
+        });
+      }
+      transmit(session, id, { welcome: peer.slot, joinId: peer.joinId });
     }
     const p = session.peers.get(id);
-    if (!p) return;
+    if (!p || (data.joinId !== undefined && data.joinId !== p.joinId)) return;
     const a = match.list[p.slot];
     if (data.release) {
       forgetPeer(session, id);
       return;
     }
-    if (data.input) {
-      const { x, y, aim, fire, dash } = data.input;
-      if ([x, y, aim].every(Number.isFinite)) {
-        const norm = Math.max(1, Math.hypot(x, y));
-        a.input = { x: x / norm, y: y / norm, aim, fire: !!fire, dash: a.input.dash || !!dash };
-        p.inputTime = performance.now();
-      }
+    if (data.resync) p.full = true;
+    if (Array.isArray(data.inputs) && data.joinId === p.joinId) {
+      enqueueInputs(p, data);
     }
     if (data.version === a.version && data.revise === -1) match.revise(a, -1);
 
@@ -303,6 +366,12 @@ function receiveNetwork(session, id, data) {
     return;
   }
   if (id !== session.peer) return;
+  if (data.joinId !== undefined && data.joinId !== session.joinId) return;
+  if (data.depart) {
+    session.cooldown.set(id, performance.now() + 6500);
+    forgetPeer(session, id);
+    return;
+  }
   if (data.full) {
     if (session.code) {
       stopLink();
@@ -316,199 +385,555 @@ function receiveNetwork(session, id, data) {
     session.welcomed = true;
   }
   if (!session.welcomed) return;
-  if (data.transfer && Array.isArray(data.transfer.slots)) session.transfer = data.transfer;
-  if (data.frame) {
-    try {
-      if (!match) {
-        match = new Match(stats.name || "Лучник", gameSound);
-        match.network = true;
-      }
+  if (!(data instanceof Uint8Array || data.frame || data.transfer)) return;
+  // Decompression may finish out of order. Always apply patches in delivery order.
+  const join = session.joinId;
+  session.reading = (session.reading || Promise.resolve())
+    .then(async () => {
+      if (data instanceof Uint8Array) data = await unpack(data);
+      if (link !== session || session.peer !== id || session.joinId !== join || session.host) return;
+      if (data.transfer && Array.isArray(data.transfer.slots)) session.transfer = data.transfer;
+      if (!data.frame || data.joinId !== join) return;
+      if (!match) match = new Match(stats.name || "Лучник", gameSound);
       if (!readFrame(data.frame)) return;
       session.hadRemoteFrame = true;
       if (state === "room") showMatch();
-    } catch {
-      session.cooldown.set(id, performance.now() + 12000);
-      transmit(session, id, { release: true });
-      forgetPeer(session, id);
-      becomeHost(session);
+    })
+    .catch(() => {
+      if (link === session && session.peer === id) requestResync(session);
+    });
+}
+
+// Only the host runs combat. Both sides advance movement in the same fixed steps.
+const STEP = 1 / 90;
+function stepsFor(clock, elapsed) {
+  clock.carry = (clock.carry || 0) + clamp(elapsed, 0, 1);
+  const count = Math.floor((clock.carry + 1e-9) / STEP);
+  clock.carry -= count * STEP;
+  return count;
+}
+function resetStream(s) {
+  Object.assign(s, {
+    history: [],
+    samples: [],
+    lastFrame: -1,
+    seq: 0,
+    sentInput: 0,
+    inputSeq: 0,
+    sent: 0,
+    carry: 0,
+    rows: null,
+    shotRows: null,
+    renderTime: null,
+    predicted: null,
+    offsetX: 0,
+    offsetY: 0,
+    rtt: undefined,
+    measureSince: undefined,
+    pingAt: undefined,
+    pongAt: undefined,
+    resyncAt: undefined,
+    jitter: 0,
+  });
+}
+function updateLatency(s, now) {
+  const targets = s.host ? [...s.peers] : s.peer && s.hadRemoteFrame ? [[s.peer, s]] : [];
+  let worst = 0,
+    stale = false;
+  for (const [id, p] of targets) {
+    if (now - (p.pingAt ?? -Infinity) >= 1400) {
+      p.measureSince ??= now;
+      p.pingAt = now;
+      transmit(s, id, { ping: now });
+    }
+    if (p.rtt != null) worst = Math.max(worst, Math.round(p.rtt), 1);
+    if (now - (p.pongAt ?? p.measureSince) > 3200) stale = true;
+  }
+  const badge = document.querySelector("#networkBadge");
+  if (!badge) return;
+  if (!targets.length) {
+    delete badge.dataset.quality;
+    return;
+  }
+  if (!s.host && now - s.received > 550) stale = true;
+  const quality = stale
+    ? "Сбой связи"
+    : !worst
+      ? "Замер…"
+      : worst > 180 || s.jitter > 65
+        ? "Слабая"
+        : worst > 90 || s.jitter > 30
+          ? "Средняя"
+          : "Хорошая";
+  const label = worst ? quality + " · " + worst + " мс" : quality;
+  if (badge.dataset.quality !== label) badge.dataset.quality = label;
+}
+
+// Never run extra physics on request from a client. Inputs are consumed once per tick.
+function enqueueInputs(p, data) {
+  if (Array.isArray(data.view) && data.view.length === 2 && data.view.every(Number.isFinite))
+    p.view = data.view;
+  if (Number.isSafeInteger(data.seen) && data.seen <= p.seq) p.lastAck = Math.max(p.lastAck, data.seen);
+  for (const row of data.inputs.slice(-24)) {
+    if (!Array.isArray(row)) continue;
+    const [seq, x, y, aim, flags] = row;
+    if (!Number.isSafeInteger(seq) || seq <= p.queued || ![x, y, aim].every(Number.isFinite)) continue;
+    const n = Math.max(1, Math.hypot(x, y));
+    p.inputs.push({ seq, x: x / n, y: y / n, aim, fire: !!(flags & 1), dash: !!(flags & 2) });
+    p.queued = seq;
+  }
+  if (p.inputs.length > 18) p.inputs.splice(0, p.inputs.length - 9);
+}
+function remoteInputs(m, session) {
+  for (const p of session.peers.values()) {
+    const a = m.list[p.slot];
+    // Absorb one batch of jitter instead of stopping the archer at every packet boundary.
+    if (!p.playing && p.inputs.length >= 4) p.playing = true;
+    const next = p.playing ? p.inputs.shift() : null;
+    if (next) {
+      p.ack = next.seq;
+      a.input = next;
+    } else {
+      p.playing = false;
+      a.input = { ...idleInput(), aim: a.aim };
     }
   }
 }
-// Compact actor rows exclude enemy references and other simulation-only fields.
+
 const fields =
-  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime huntTimer".split(
+  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime huntTimer dash".split(
     " ",
   );
 const roundCoord = (v) => Math.round(v * 10) / 10;
-function snapshot(m, peer) {
-  const guest = m.list[peer.slot];
-  const frame = {
-    t: m.time,
-    c: guest.combo,
-    b: guest.bestCombo,
-    ct: guest.comboTime,
-    k: guest.shake,
-    p: guest.pulse,
-    actors: m.list.map((a) =>
-      fields.map((k) =>
-        typeof a[k] === "number"
-          ? k === "aim" || k === "recoil"
-            ? Math.round(a[k] * 1000) / 1000
-            : roundCoord(a[k])
-          : (a[k] ?? null),
-      ),
+const precise = new Set(["aim", "recoil", "flash", "dash", "dashWait"]);
+function actorRows(m) {
+  return m.list.map((a) =>
+    fields.map((k) =>
+      typeof a[k] === "number"
+        ? precise.has(k)
+          ? Math.round(a[k] * 1000) / 1000
+          : roundCoord(a[k])
+        : (a[k] ?? null),
     ),
-    xp: guest.xp,
-    next: guest.next,
-    skills: upgrades.map((u) => guest.skills[u[0]] || 0),
-    pending: guest.pending,
-
-    version: guest.version,
-    chargedAt: guest.chargedAt,
-    reroll: guest.reroll,
-
-    zones: m.zones.map(({ x, y, r, type }) => ({ x, y, r, type })),
-    cards: guest.choices.map(cardId),
-    shots: m.shots
-      .filter((s) => !s.hidden && Math.abs(s.x - guest.x) < 1300 && Math.abs(s.y - guest.y) < 950)
-      .map((s) => [
-        s.owner.slot,
+  );
+}
+// Immutable baseline per peer. A patch references exactly one predecessor.
+function actorDelta(rows, base) {
+  const patches = [];
+  rows.forEach((row, i) => {
+    const patch = [i];
+    row.forEach((value, k) => {
+      if (value !== base[i][k] || (value && typeof value === "object")) patch.push(k, value);
+    });
+    if (patch.length > 1) patches.push(patch);
+  });
+  return patches;
+}
+function mergeRows(base, patches) {
+  const rows = base.slice();
+  for (const [slot, ...pairs] of patches) {
+    const row = rows[slot].slice();
+    for (let i = 0; i < pairs.length; i += 2) row[pairs[i]] = pairs[i + 1];
+    rows[slot] = row;
+  }
+  return rows;
+}
+const shotIds = new WeakMap();
+let shotSerial = 0;
+function shotRows(m) {
+  return m.shots
+    .filter((s) => !s.hidden)
+    .map((s) => {
+      if (!shotIds.has(s)) shotIds.set(s, ++shotSerial);
+      const row = [
+        shotIds.get(s),
         roundCoord(s.x),
         roundCoord(s.y),
-        Math.round(s.dx),
-        Math.round(s.dy),
-        +s.secondary,
-        +!!s.heated,
-        s.spin ? [s.spin.dir, s.spin.radius, s.spin.rotation, s.spin.lap] : null,
-      ]),
-    fx: m.fx.filter((f) => f.text || f.r || f.to || f.spark).slice(-55),
-    sounds: peer.sounds.splice(0),
-    hazards: m.hazards.map((z) => [z.x, z.y, z.r, z.t, z.duration]),
-    finisher: guest.finisher || "",
-    over: m.over,
+        Math.round(Math.atan2(s.dy, s.dx) * 1000),
+        s.owner.slot,
+        +!!s.secondary + 2 * +!!s.heated,
+      ];
+      if (s.spin)
+        row.push(Math.round(s.spin.dir * 1000), roundCoord(s.spin.radius), s.spin.rotation, s.spin.lap);
+      return row;
+    });
+}
+function snapshot(m, p, rows = actorRows(m), shots = shotRows(m)) {
+  const a = m.list[p.slot];
+  const full = !p.rows || p.full || m.time - p.fullAt >= 2;
+  const f = {
+    seq: (p.seq || 0) + 1,
+    base: full ? 0 : p.seq,
+    t: m.time,
+    ack: p.ack || 0,
+    slot: p.slot,
+    c: a.combo,
+    b: a.bestCombo,
+    ct: a.comboTime,
+    k: a.shake,
+    p: a.pulse,
+    xp: a.xp,
+    next: a.next,
+    pending: a.pending,
+    version: a.version,
+    chargedAt: a.chargedAt,
+    reroll: a.reroll,
+    finisher: a.finisher || "",
+    motion: [a.speed, !!a.colossus, a.shoveX, a.shoveY, a.landing || null, a.delay, a.rate],
+    actors: full ? rows : actorDelta(rows, p.rows),
+    shots: [],
+    sounds: p.sounds.splice(0),
   };
-  if (!peer.lastDrops || m.time - peer.lastDrops > 0.16 || m.over) {
-    peer.lastDrops = m.time;
-    frame.drops = m.drops.map((d) => [Math.round(d.x), Math.round(d.y), +(d.type === "heart")]);
+  if (full || p.version !== a.version) {
+    f.skills = upgrades.flatMap((u, i) => (a.skills[u[0]] ? [i, a.skills[u[0]]] : []));
+    f.cards = a.choices.map(cardId);
   }
-  return frame;
+  const nextShots = new Map();
+  // Mirror the camera at the map edges, including ultrawide and portrait displays.
+  const [width, height] = p.view || [W + 240, H + 240];
+  const left = clamp(a.x - width / 2, -125, Math.max(-125, W - width + 125));
+  const top = clamp(a.y - height / 2, -120, Math.max(-120, H - height + 125));
+  const inRange = (x, y) =>
+    x >= left - 350 && x <= left + width + 350 && y >= top - 350 && y <= top + height + 350;
+  for (const row of shots) {
+    const [id, x, y] = row;
+    if (!inRange(x, y)) continue;
+    nextShots.set(id, row);
+    const prev = !full && p.shots.get(id);
+    f.shots.push(
+      prev &&
+        row.length === 6 &&
+        prev.length === 6 &&
+        row[3] === prev[3] &&
+        row[4] === prev[4] &&
+        row[5] === prev[5]
+        ? [id, x, y]
+        : row,
+    );
+  }
+  p.shots = nextShots;
+  // Particle clouds are spawned locally from one hit event.
+  p.effects ??= new WeakSet();
+  f.fx = [];
+  for (const fx of m.fx) {
+    if (fx.viewer != null && fx.viewer !== a.slot) continue;
+    if (!(fx.text || fx.r || fx.to || fx.burstCount) || p.effects.has(fx)) continue;
+    p.effects.add(fx);
+    if (inRange(fx.x, fx.y)) f.fx.push(fx);
+  }
+  f.fx = f.fx.slice(-48);
+  if (full || m.time - p.lastDrops > 0.15) {
+    p.lastDrops = m.time;
+    const drops = m.drops.map((d) => [Math.round(d.x), Math.round(d.y), +(d.type === "heart")]);
+    const key = JSON.stringify(drops);
+    if (full || key !== p.dropsKey) f.drops = drops;
+    p.dropsKey = key;
+  }
+  if (full || m.zones.length || p.zones) f.zones = m.zones.map(({ x, y, r, type }) => ({ x, y, r, type }));
+  p.zones = m.zones.length;
+  if (full || m.hazards.length || p.hazards)
+    f.hazards = m.hazards.map((z) => [z.x, z.y, z.r, z.t, z.duration]);
+  p.hazards = m.hazards.length;
+  p.seq = f.seq;
+  p.rows = rows;
+  p.version = a.version;
+  p.full = false;
+  if (full) p.fullAt = m.time;
+  return f;
+}
+
+async function pack(packet) {
+  if (typeof CompressionStream === "undefined") return packet;
+  try {
+    const stream = new Blob([JSON.stringify(packet)]).stream().pipeThrough(new CompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    return packet;
+  }
+}
+async function unpack(bytes) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 4 * 1024 * 1024) {
+      await reader.cancel();
+      throw Error("Oversized world update");
+    }
+    chunks.push(value);
+  }
+  return JSON.parse(await new Blob(chunks).text());
+}
+// Migration uses a separate checkpoint. Never block gameplay while encoding it.
+async function sendTransfer(session, transfer) {
+  session.packing = true;
+  try {
+    const packet = { transfer };
+    const packed = await pack(packet);
+    if (session === link && session.host)
+      await Promise.all([...session.peers].map(([id, p]) => transmit(session, id, p.gzip ? packed : packet)));
+  } finally {
+    session.packing = false;
+  }
+}
+async function sendFrame(session, id, p, frame) {
+  const packet = { frame, joinId: p.joinId };
+  const data =
+    p.gzip && (!frame.base || frame.shots.length > 40 || frame.fx.length > 8) ? await pack(packet) : packet;
+  if (session === link && session.host && session.peers.get(id) === p) await transmit(session, id, data);
 }
 function hostFrame(now) {
-  if (now - link.sent < 47) return;
+  if (!link.peers.size || now - link.sent < 45) return;
   link.sent = now;
-  if (now - link.checkpointAt >= 1800) {
-    link.checkpointAt = now;
-    if (link.peers.size) {
-      const transfer = {
-        world: checkpoint(match),
-        slots: [
-          [link.token, match.hero.slot],
-          ...[...link.peers.values()].map((peer) => [peer.token, peer.slot]),
-        ],
-      };
-      for (const id of link.peers.keys()) transmit(link, id, { transfer });
-    }
-  }
-  for (const [id, peer] of link.peers) {
-    const player = match.list[peer.slot];
-    if (now - peer.inputTime > 280) player.input = idleInput();
-    if (peer.sending) continue;
-    peer.sending = true;
-    transmit(link, id, { frame: snapshot(match, peer) }).finally(() => {
-      peer.sending = false;
+  const rows = actorRows(match),
+    shots = shotRows(match);
+  for (const [id, p] of link.peers) {
+    // Throttle a congested connection without holding up other players.
+    if (p.sending || (!p.full && p.seq - p.lastAck > 10 && now - p.lastSend < 300)) continue;
+    p.lastSend = now;
+    p.sending = true;
+    const frame = snapshot(match, p, rows, shots);
+    sendFrame(link, id, p, frame).finally(() => {
+      p.sending = false;
     });
   }
+  const revision = match.list
+    .filter((a) => !a.id)
+    .map((a) => [a.slot, a.version, a.deaths].join("/"))
+    .join(",");
+  if (!link.packing && now - link.checkpointAt >= (revision !== link.savedRevision ? 350 : 1600)) {
+    link.savedRevision = revision;
+    link.checkpointAt = now;
+    sendTransfer(link, {
+      world: checkpoint(match),
+      slots: [
+        [link.token, match.hero.slot],
+        ...[...link.peers.values()].map((peer) => [peer.token, peer.slot]),
+      ],
+    }).catch(() => {});
+  }
+}
+function requestResync(s) {
+  const now = performance.now();
+  if (now - (s.resyncAt ?? -Infinity) < 250) return;
+  s.resyncAt = now;
+  sendNet({ resync: true });
+}
+
+function predictStep(m, a, row) {
+  if (a.hp <= 0) return;
+  const [, x, y, aim, flags] = row;
+  a.dashWait -= STEP;
+  a.slow -= STEP;
+  a.delay -= STEP;
+  a.recoil = Math.max(0, a.recoil - STEP);
+  if (flags & 1 && a.delay <= 0) {
+    a.recoil = 0.115;
+    a.delay = 1 / a.rate;
+  }
+  m.move(a, STEP, { x, y, aim, dash: !!(flags & 2) }, true);
+}
+function reconcile(m, s, a, ack) {
+  const before = m.hero;
+  const reset =
+    !s.predicted || before.slot !== a.slot || before.deaths !== a.deaths || before.hp <= 0 || a.hp <= 0;
+  s.history = s.history.filter((row) => row[0] > ack);
+  if (reset) s.history = [];
+  const predicted = { ...a };
+  for (const row of s.history) predictStep(m, predicted, row);
+  const smooth = !reset && dist(before, predicted) < 90;
+  s.offsetX = smooth ? before.x - predicted.x : 0;
+  s.offsetY = smooth ? before.y - predicted.y : 0;
+  s.predicted = predicted;
+  Object.assign(a, predicted, { x: predicted.x + s.offsetX, y: predicted.y + s.offsetY });
 }
 function readFrame(f) {
-  const m = match;
-  if (!m || !Array.isArray(f.actors) || f.actors.length !== CAPACITY + nests.length) return;
-  const prev = link.lastFrame < 0 ? f.t : link.lastFrame;
-  if (f.t < prev) return;
-  link.lastFrame = f.t;
-  const list = f.actors.map((row) => Object.fromEntries(fields.map((key, i) => [key, row[i]])));
+  const m = match,
+    s = link;
+  if (!m || !Number.isSafeInteger(f.seq) || f.seq <= s.seq || f.t < s.lastFrame) return false;
+  if ((f.base && (f.base !== s.seq || !s.rows)) || f.slot !== s.slot) {
+    requestResync(s);
+    return false;
+  }
+  const rows = f.base ? mergeRows(s.rows, f.actors) : f.actors;
+  if (
+    rows.length !== CAPACITY + nests.length ||
+    rows.some((row, i) => row[2] !== i || !Number.isFinite(row[0]) || !Number.isFinite(row[1])) ||
+    rows[s.slot][3] !== 0
+  ) {
+    requestResync(s);
+    return false;
+  }
+  const list = rows.map((row) => Object.fromEntries(fields.map((k, i) => [k, row[i]])));
   for (const a of list) {
     a.name = String(a.name).slice(0, 14);
     if (!/^#[a-f0-9]{6}$/i.test(a.color)) a.color = "#359ada";
+    a.facing = m.list[a.slot]?.facing;
   }
-  // Smooth the 20 Hz snapshots, but never tween across a respawn.
-  const now = performance.now();
-  link.blendMs = clamp((f.t - prev) * 1000, 18, 80);
-  link.received = now;
-  for (let i = 0; i < list.length; i++) {
-    const a = list[i],
-      old = m.list[i];
-    if (old && old.hp > 0 && a.hp > 0 && dist(old, a) < 100) {
-      a.facing = old.facing;
-      if (a.id && !a.dragon && old.id === a.id) {
-        a.fromAim = old.aim;
-        a.aimDelta = angleDelta(old.aim, a.aim);
+  const shotMap = new Map();
+  for (let row of f.shots) {
+    if (row.length === 3) {
+      const prev = s.shotRows?.get(row[0]);
+      if (!prev) {
+        requestResync(s);
+        return false;
       }
-      a.fromX = old.x;
-      a.fromY = old.y;
-      a.toX = a.x;
-      a.toY = a.y;
+      row = row.concat(prev.slice(3));
     }
+    if (!list[row[4]]) {
+      requestResync(s);
+      return false;
+    }
+    shotMap.set(row[0], row);
   }
-  m.list = list;
-  m.hero = list[link.slot];
-  setNetworkStatus("ОНЛАЙН · " + list.filter((a) => !a.id).length + " / 14");
-  m.hazards = f.hazards.map(([x, y, r, t, duration]) => ({ x, y, r, t, duration }));
-  m.hero.finisher = String(f.finisher).slice(0, 14);
-  const a = m.hero;
-  a.xp = Number(f.xp);
-  a.next = Number(f.next);
-  a.skills = {};
-  upgrades.forEach((u, i) => {
-    if (Number.isSafeInteger(f.skills[i]) && f.skills[i] > 0) a.skills[u[0]] = f.skills[i];
-  });
-  m.pending = Number(f.pending);
-
-  Object.assign(a, { chargedAt: f.chargedAt, reroll: f.reroll, version: f.version });
-  m.zones = f.zones;
-  a.choices = link.cards || [];
-  if (f.version !== link.version) {
-    link.version = f.version;
-    link.cards = m.choices = f.cards.slice(0, 3).map(cardById).filter(Array.isArray);
-  }
-  Object.assign(m, {
-    time: f.t,
+  const hero = list[s.slot];
+  if (f.skills) {
+    hero.skills = {};
+    for (let i = 0; i < f.skills.length; i += 2) {
+      const card = upgrades[f.skills[i]];
+      if (card) hero.skills[card[0]] = f.skills[i + 1];
+    }
+    if (s.version !== f.version || !s.cards) s.cards = f.cards.map(cardById).filter(Array.isArray);
+  } else hero.skills = m.hero.skills;
+  Object.assign(hero, {
+    xp: f.xp,
+    next: f.next,
+    pending: f.pending,
+    version: f.version,
+    chargedAt: f.chargedAt,
+    reroll: f.reroll,
+    choices: s.cards,
+    finisher: String(f.finisher).slice(0, 14),
     combo: f.c,
     bestCombo: f.b,
     comboTime: f.ct,
     shake: f.k,
     pulse: f.p,
-    fx: f.fx,
-    over: !!f.over,
   });
+  [hero.speed, hero.colossus, hero.shoveX, hero.shoveY, hero.landing, hero.delay, hero.rate] = f.motion;
+  const now = performance.now();
+  if (s.received != null)
+    s.jitter = 0.85 * s.jitter + 0.15 * Math.abs(now - s.received - (f.t - s.lastFrame) * 1000);
+  if (s.lastFrame < 0 || f.t - s.lastFrame > 0.35) {
+    s.samples = [];
+    s.renderTime = f.t - 0.07;
+    m.fx = [];
+    m.shots = [];
+    s.predicted = null;
+  }
+  reconcile(m, s, hero, f.ack);
+  m.list = list;
+  m.hero = hero;
+  m.network = true;
+  m.time = f.t;
+  m.over = false;
+  s.samples.push({ t: f.t, actors: list.map((a) => ({ ...a })), shots: shotMap });
+  if (s.samples.length > 12) s.samples.shift();
+  Object.assign(s, {
+    rows,
+    shotRows: shotMap,
+    received: now,
+    lastFrame: f.t,
+    seq: f.seq,
+    version: f.version,
+  });
+  if (f.hazards) m.hazards = f.hazards.map(([x, y, r, t, duration]) => ({ x, y, r, t, duration }));
+  if (f.zones) m.zones = f.zones;
   if (f.drops) m.drops = f.drops.map(([x, y, type], i) => ({ x, y, type: type ? "heart" : "gem", phase: i }));
-  m.shots = f.shots.map(([id, x, y, dx, dy, secondary, heated, spin]) => ({
-    owner: list[id],
-    x,
-    y,
-    dx,
-    dy,
-    secondary,
-    heated,
-    spin: spin && { dir: spin[0], radius: spin[1], rotation: spin[2], lap: spin[3] },
-  }));
+  for (const fx of f.fx) {
+    if (fx.burstCount) m.burst(fx, fx.color, clamp(fx.burstCount, 1, 24));
+    else m.fx.push({ ...fx });
+    if (fx.impact) m.sparks(fx, fx.impact.dir, fx.impact.big, fx.color);
+  }
   for (const [key, n] of f.sounds) if (Object.hasOwn(volumes, key)) sound(key, Number(n) || 0);
+  setNetworkStatus("Онлайн · " + list.filter((a) => !a.id).length + " / 14");
   return true;
 }
-function guestFrame(now) {
-  if (now - link.sent >= 24 || dashing || singleShot) {
-    link.sent = now;
-    sendNet({ input: state === "play" ? controls() : idleInput() });
+const mix = (a, b, t) => a + (b - a) * t;
+function interpolate(m, s, dt) {
+  const samples = s.samples;
+  if (!samples.length) return;
+  const latest = samples.at(-1);
+  const delay = clamp(0.068 + s.jitter / 650, 0.068, 0.155);
+  const error = latest.t - delay - s.renderTime;
+  s.renderTime = clamp(s.renderTime + dt * clamp(1 + error * 3, 0.86, 1.14), latest.t - 0.21, latest.t);
+  while (samples.length > 2 && samples[1].t <= s.renderTime) samples.shift();
+  const left = samples[0],
+    right = samples[1] || left;
+  const t = left === right ? 1 : clamp((s.renderTime - left.t) / (right.t - left.t), 0, 1);
+  m.time = s.renderTime;
+  for (const a of m.list) {
+    if (a === m.hero) continue;
+    const u = left.actors[a.slot],
+      v = right.actors[a.slot];
+    if (
+      u.id !== a.id ||
+      v.id !== a.id ||
+      u.deaths !== a.deaths ||
+      u.hp <= 0 ||
+      v.hp <= 0 ||
+      a.hp <= 0 ||
+      dist(u, v) > 210
+    )
+      continue;
+    a.x = mix(u.x, v.x, t);
+    a.y = mix(u.y, v.y, t);
+    a.aim = u.aim + angleDelta(u.aim, v.aim) * t;
+    a.walk = mix(u.walk, v.walk, t);
+    a.recoil = mix(u.recoil, v.recoil, t);
+  }
+  m.shots = [];
+  for (const [id, v] of right.shots) {
+    const u = left.shots.get(id) || v;
+    const dir = u[3] / 1000 + angleDelta(u[3] / 1000, v[3] / 1000) * t;
+    const spin = v.length > 6 ? { dir: v[6] / 1000, radius: v[7], rotation: v[8], lap: v[9] } : null;
+    m.shots.push({
+      owner: m.list[v[4]],
+      x: mix(u[1], v[1], t),
+      y: mix(u[2], v[2], t),
+      dx: Math.cos(dir),
+      dy: Math.sin(dir),
+      secondary: v[5] & 1,
+      heated: v[5] & 2,
+      spin,
+    });
+  }
+}
+function guestFrame(now, dt) {
+  const s = link;
+  if (!s.hadRemoteFrame || !s.peer || !s.predicted) return;
+  const input = state === "play" ? controls() : idleInput();
+  const ticks = stepsFor(s, dt);
+  const urgent = dashing || singleShot;
+  for (let i = 0; i < ticks; i++) {
+    const row = [++s.inputSeq, input.x, input.y, input.aim, +input.fire + 2 * +(input.dash && i === 0)];
+    s.history.push(row);
+    predictStep(match, s.predicted, row);
+  }
+  if (s.history.length > 90) s.history.splice(0, s.history.length - 90);
+  if (ticks) {
     dashing = singleShot = false;
+    if (now - s.sent >= 30 || urgent) {
+      const inputs = s.history.filter((row) => row[0] > s.sentInput).slice(-24);
+      sendNet({ inputs, seen: s.seq, view: [Math.ceil(vw / zoom), Math.ceil(vh / zoom)] });
+      s.sentInput = s.inputSeq;
+      s.sent = now;
+    }
   }
-  if (!link.hadRemoteFrame || !link.peer) return;
-  const t = clamp((now - link.received) / link.blendMs, 0, 1);
-  for (const a of match.list) {
-    if (a.fromX === undefined) continue;
-    if (a.fromAim !== undefined) a.aim = a.fromAim + t * a.aimDelta;
-    a.x = a.fromX + (a.toX - a.fromX) * t;
-    a.y = a.fromY + (a.toY - a.fromY) * t;
-  }
+  if (now - s.received > 450) requestResync(s);
+  s.offsetX *= Math.exp(-dt * 20);
+  s.offsetY *= Math.exp(-dt * 20);
   const a = match.hero;
+  Object.assign(a, s.predicted, {
+    aim: input.aim,
+    x: s.predicted.x + s.offsetX,
+    y: s.predicted.y + s.offsetY,
+  });
+  interpolate(match, s, dt);
+  match.animateEffects(dt);
   $("#dash").style.setProperty("--cool", Math.max(0, (100 * a.dashWait) / a.recharge) + "%");
   if (!document.hidden) draw(match, sticks);
   if (state === "play") syncTray();
