@@ -2,6 +2,7 @@
 
 let link = null;
 let networkLibrary;
+let leavingRoom = Promise.resolve();
 const searchTime = 1500;
 
 function stopLink() {
@@ -10,11 +11,28 @@ function stopLink() {
   const badge = document.querySelector("#networkBadge");
   if (badge) delete badge.dataset.quality;
   if (!session) return;
-  if (session.host) for (const id of session.peers.keys()) transmit(session, id, { depart: true });
-  else if (session.peer) transmit(session, session.peer, { release: true, joinId: session.joinId });
+  const closing = [];
+  if (session.host) {
+    // A clean private exit can delegate the match exactly once. A timeout never grants authority.
+    const successor = session.code && bestRoomHost(session, true);
+    for (const id of session.peers.keys()) {
+      const message = id === successor ? { handoff: worldTransfer(session) } : { depart: true };
+      closing.push(transmit(session, id, message));
+    }
+  } else if (session.peer)
+    closing.push(transmit(session, session.peer, { release: true, joinId: session.joinId }));
   clearInterval(session.timer);
   clearTimeout(session.retry);
-  if (session.room) Promise.resolve(session.room.leave()).catch(() => {});
+  if (session.room) {
+    const room = session.room;
+    const finish = () => Promise.resolve(room.leave()).catch(() => {});
+    // Finish the old registration before joining the same code again.
+    leavingRoom = closing.length
+      ? Promise.race([Promise.allSettled(closing), new Promise((resolve) => setTimeout(resolve, 900))]).then(
+          finish,
+        )
+      : finish();
+  }
 }
 
 function transmit(session, id, data) {
@@ -28,7 +46,7 @@ function loadNetwork() {
   if (!networkLibrary)
     networkLibrary = new Promise((resolve, reject) => {
       const script = document.createElement("script");
-      script.src = "assets/trystero.min.js";
+      script.src = "assets/trystero.min.js?v=2";
       script.onload = resolve;
       script.onerror = () => {
         networkLibrary = null;
@@ -39,11 +57,12 @@ function loadNetwork() {
   return networkLibrary;
 }
 
-async function publicPlay(shard = 0, code = "") {
+async function publicPlay(shard = 0, code = "", creator = false) {
   stopLink();
   const session = (link = {
     shard,
     code,
+    creator: !!code && creator,
     created: Date.now(),
     token: crypto.randomUUID?.() || Math.random().toString(36).slice(2),
     known: new Map(),
@@ -56,7 +75,8 @@ async function publicPlay(shard = 0, code = "") {
     host: false,
     progress: match?.network ? playerProgress(match.hero) : readProgress("online"),
   });
-  setNetworkStatus("Поиск арены…");
+  if (code) showLobby(session);
+  else setNetworkStatus("Поиск арены…");
   // A slow script or relay should never keep the launch dialog open.
   session.timer = setInterval(() => maintainRoom(session), 350);
   connectRoom(session);
@@ -64,11 +84,14 @@ async function publicPlay(shard = 0, code = "") {
 
 async function connectRoom(session) {
   try {
-    await loadNetwork();
+    await Promise.all([loadNetwork(), leavingRoom]);
     if (link !== session) return;
+    // Each join gets a new endpoint, even when re-entering the same room in one tab.
+    const Trystero = createTrystero();
     session.room = Trystero.joinRoom(
       {
-        appId: "bowrush-public-v4",
+        appId: session.code ? "bowrush-friends-v5" : "bowrush-public-v4",
+        ...(session.code ? { use: [Trystero.scale({ maxDirectPeers: CAPACITY })] } : {}),
         identity: "none",
         relayConfig: {
           urls: [
@@ -81,35 +104,65 @@ async function connectRoom(session) {
       },
       session.code ? "friends-" + session.code : "arena-" + session.shard,
     );
-    session.channel = session.room.makeAction("bowrush");
+    const room = session.room;
+    if (session.code) {
+      room.onError(({ code }) => {
+        if (link !== session || session.room !== room) return;
+        if (code === "relay-failed") session.issue = "Сеть поиска недоступна";
+        if (code === "peer-connect-failed")
+          session.issue = "Нет прямой связи. Ищем путь через других игроков";
+      });
+      await room.ready;
+      if (link !== session || session.room !== room) return;
+    }
+    session.channel = room.makeAction("bowrush");
     session.channel.onMessage((data, { peerId }) => receiveNetwork(session, peerId, data));
-    session.room.onPeerJoin(({ peerId }) => announce(session, peerId));
+    session.room.onPeerJoin(({ peerId }) => {
+      if (session === link) announce(session, peerId);
+    });
     session.room.onPeerLeave(({ peerId }) => forgetPeer(session, peerId));
-    if (session.host) setNetworkStatus("Онлайн · поиск игроков");
+    if (session.code) {
+      session.ready = true;
+      privateLobby(session, performance.now());
+    } else if (session.host) setNetworkStatus("Онлайн · поиск игроков");
   } catch {
     if (link !== session) return;
     session.room?.leave();
     session.room = null;
-    if (!session.host) becomeHost(session);
-    setNetworkStatus("Боты · повтор подключения");
+    if (session.code) {
+      session.ready = false;
+      setNetworkStatus("Нет связи с сетью. Повторяем подключение…");
+    } else {
+      if (!session.host) becomeHost(session);
+      setNetworkStatus("Боты · повтор подключения");
+    }
     session.retry = setTimeout(() => connectRoom(session), 4000);
   }
 }
 
 function setNetworkStatus(message) {
-  if (link?.code) message = link.code + " · " + message;
-  if (matchMedia("(max-width: 650px)").matches && message.includes("поиск игроков"))
-    message = link?.code || "Поиск игроков";
+  if (!link?.code && matchMedia("(max-width: 650px)").matches && message.includes("поиск игроков"))
+    message = "Поиск игроков";
   const element = document.querySelector("#networkStatus");
-  if (element) element.textContent = message;
+  if (element && element.textContent !== message) element.textContent = message;
   const badge = document.querySelector("#networkBadge");
-  if (badge && badge.textContent !== message) badge.textContent = message;
+  const text = link?.code ? link.code + " · " + message : message;
+  if (badge && badge.textContent !== text) badge.textContent = text;
 }
 function announce(session, id) {
   transmit(session, id, {
     presence: {
       token: session.token,
+      ...(session.code
+        ? {
+            name: stats.name || "Лучник",
+            creator: session.creator,
+            startFor: session.creator && !session.started ? session.startFor : undefined,
+            direct: session.room.getTopology().directPeerIds,
+          }
+        : {}),
       host: session.host,
+      hostSlot: session.host ? match.hero.slot : undefined,
       seats: session.peers.size,
       created: session.created,
       free: session.host && session.peers.size < CAPACITY - 1,
@@ -125,7 +178,9 @@ function forgetPeer(session, id) {
     session.peers.delete(id);
     match.replaceSlot(peer.slot, false);
     setNetworkStatus(
-      session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
+      session.peers.size || session.code
+        ? "Онлайн · " + (session.peers.size + 1) + " / 14"
+        : "Онлайн · поиск игроков",
     );
   }
   if (session.peer === id) {
@@ -133,7 +188,15 @@ function forgetPeer(session, id) {
     if (match && session.hadRemoteFrame) session.progress = playerProgress(match.hero);
     session.peer = null;
     session.welcomed = false;
-    session.joined = performance.now() - searchTime;
+    session.joined = performance.now() - (session.code ? 0 : searchTime);
+    if (session.code) {
+      session.hadRemoteFrame = false;
+      session.transfer = null;
+      session.version = -1;
+      session.cards = null;
+      match = null;
+      if (state !== "room") showLobby(session);
+    }
     setNetworkStatus("Переподключение…");
   }
 }
@@ -151,13 +214,19 @@ function maintainRoom(session) {
   if (link !== session) return;
   const now = performance.now();
   updateLatency(session, now);
-  if (!session.room) {
+  if (state === "pause") refreshPlayers();
+  if (!session.room || (session.code && !session.ready)) {
+    if (session.code) return;
     if (!session.host && now - session.joined >= searchTime) becomeHost(session);
     return;
   }
   for (const [id, until] of session.cooldown) if (now >= until) session.cooldown.delete(id);
   for (const id of Object.keys(session.room.getPeers())) announce(session, id);
   for (const [id, p] of session.known) if (now - p.seen > 6500) forgetPeer(session, id);
+  if (session.code) {
+    privateLobby(session, now);
+    return;
+  }
   const hosts = [...session.known]
     .filter(([id, p]) => p.host && !session.cooldown.has(id))
     .sort((a, b) => hostOrder(a[1], b[1]));
@@ -193,31 +262,12 @@ function maintainRoom(session) {
       hostOrder(available[1], { created: session.created, seats: session.peers.size, token: session.token }) <
         0)
   ) {
-    if (match && (session.host || session.hadRemoteFrame)) session.progress = playerProgress(match.hero);
-    session.fromGuest = !!session.hadRemoteFrame;
-    session.host = false;
-    for (const peer of session.peers.values()) match.replaceSlot(peer.slot, false);
-    session.peers.clear();
-    session.peer = available[0];
-    session.requested = now;
-    session.received = null;
-    session.transfer = null;
-    session.hadRemoteFrame = false;
-    setNetworkStatus("Вход на арену…");
-    session.welcomed = false;
-    session.version = -1;
-    session.cards = [];
-    resetStream(session);
-    session.joinId = (session.joinId || 0) + 1;
-    requestSlot(session, session.peer);
+    joinHost(session, available[0], now);
     return;
   }
   if (session.host || now - session.joined < searchTime) return;
   if (hosts.length && !available) {
-    if (session.code) {
-      stopLink();
-      setNetworkStatus("Комната заполнена");
-    } else publicPlay(session.shard + 1);
+    publicPlay(session.shard + 1);
     return;
   }
   const candidates = [
@@ -225,6 +275,105 @@ function maintainRoom(session) {
     ...[...session.known].filter(([id]) => !session.cooldown.has(id)).map(([, p]) => p.token),
   ].sort((a, b) => a.localeCompare(b));
   if (candidates[0] === session.token || now - session.joined > 5000) becomeHost(session);
+}
+
+function joinHost(session, id, now) {
+  if (match && (session.host || session.hadRemoteFrame)) session.progress = playerProgress(match.hero);
+  session.fromGuest = !!session.hadRemoteFrame;
+  session.host = false;
+  for (const peer of session.peers.values()) match.replaceSlot(peer.slot, false);
+  session.peers.clear();
+  session.peer = id;
+  session.requested = now;
+  session.received = null;
+  session.transfer = null;
+  session.hadRemoteFrame = false;
+  setNetworkStatus("Вход на арену…");
+  session.welcomed = false;
+  session.version = -1;
+  session.cards = [];
+  resetStream(session);
+  session.joinId = (session.joinId || 0) + 1;
+  requestSlot(session, session.peer);
+}
+
+// Only the creator assigns the initial simulation. Prefer a direct path to everyone.
+// Trystero can route remaining pairs through a mutual peer in a partial mesh.
+function bestRoomHost(s, leaving = false) {
+  const graph = s.room.getTopology();
+  const members = [...s.known.keys()].filter((id) => !leaving || s.peers.has(id));
+  if (!leaving) members.unshift(graph.peerId);
+  let best = null,
+    score = -1;
+  for (const id of members) {
+    const direct = id === graph.peerId ? graph.directPeerIds : s.known.get(id).direct;
+    const n = members.filter((key) => direct?.includes(key)).length;
+    if (n > score) {
+      best = id;
+      score = n;
+    }
+  }
+  return best;
+}
+function startPrivateMatch(s) {
+  if (link !== s || !s.creator || !s.ready || s.startFor || s.started || s.known.size >= CAPACITY) return;
+  const id = bestRoomHost(s);
+  s.startFor = s.known.get(id)?.token || s.token;
+  privateLobby(s, performance.now());
+}
+function privateLobby(s, now) {
+  if (state === "room") refreshLobby(s);
+  if (s.host) return;
+  if (s.peer) {
+    if (now - (s.received ?? s.requested) > 5000 || s.known.get(s.peer)?.host === false) {
+      const id = s.peer;
+      transmit(s, id, { release: true, joinId: s.joinId });
+      s.cooldown.set(id, now + 1800);
+      forgetPeer(s, id);
+    } else if (!s.welcomed) requestSlot(s, s.peer);
+    return;
+  }
+  const hosts = [...s.known].filter(([, p]) => p.host);
+  const owners = [...s.known.values()].filter((p) => p.creator);
+  const owner = owners[0];
+  if (hosts.length > 1 || owners.length + Number(s.creator) > 1) {
+    setNetworkStatus("Конфликт комнат. Попросите новую ссылку.");
+    return;
+  }
+  if (hosts.length) {
+    const [id, host] = hosts[0];
+    s.started = true;
+    if (!host.free) return setNetworkStatus("Все места заняты. Ждём свободное место…");
+    if (!s.cooldown.has(id)) joinHost(s, id, now);
+    return;
+  }
+  if (!s.started && (s.creator ? s.startFor : owner?.startFor) === s.token) {
+    s.started = true;
+    becomeHost(s, true);
+    return;
+  }
+  const waiting = now - s.joined > 8000;
+  let message;
+  if (s.failedTransfer) message = "Не удалось перенести бой. Создайте новую комнату.";
+  else if (s.started)
+    message = waiting
+      ? "Нет связи с хостом. Если он закрыл вкладку, создайте новую комнату."
+      : "Связь с хостом потеряна. Ищем хоста…";
+  else if (s.startFor || owner?.startFor) message = "Ждём запуска общей арены…";
+  else if (s.issue && !s.known.size) message = s.issue + ". Повторяем подключение…";
+  else if (s.creator)
+    message =
+      s.known.size >= CAPACITY
+        ? "Слишком много участников. Максимум 14."
+        : s.known.size
+          ? "Участники в лобби. Можно начинать."
+          : "Пригласите друзей по ссылке или коду.";
+  else if (owner) message = "Ждём, пока создатель начнёт бой.";
+  else
+    message = waiting
+      ? "Нет связи с создателем. Проверьте код. Поиск продолжается…"
+      : "Ищем создателя комнаты…";
+  setNetworkStatus(message);
 }
 
 function requestSlot(session, id) {
@@ -238,12 +387,16 @@ function requestSlot(session, id) {
   });
 }
 
-function becomeHost(session) {
+function becomeHost(session, assigned = false) {
+  // Public election and timeout paths have no authority over a private match.
+  if (session.code && !assigned) return;
   session.host = true;
   session.sent = 0;
   session.checkpointAt = 0;
   setNetworkStatus(
-    session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
+    session.peers.size || session.code
+      ? "Онлайн · " + (session.peers.size + 1) + " / 14"
+      : "Онлайн · поиск игроков",
   );
   session.welcomed = false;
   const transfer = session.transfer;
@@ -273,6 +426,12 @@ function becomeHost(session) {
       session.hunts = [];
       session.recovered = session.reserved = null;
       match = null;
+      if (session.code) {
+        session.host = false;
+        session.failedTransfer = true;
+        showLobby(session);
+        return;
+      }
     }
   } else if (!match?.network || match.hero.slot !== 0 || session.hadRemoteFrame || session.fromGuest) {
     match = null;
@@ -298,7 +457,20 @@ function receiveNetwork(session, id, data) {
     }
   }
   if (data.presence && typeof data.presence.token === "string" && data.presence.token.length <= 48) {
-    session.known.set(id, { ...data.presence, seen: performance.now() });
+    const p = data.presence;
+    session.known.set(id, {
+      token: p.token,
+      created: p.created,
+      seats: p.seats,
+      free: p.free,
+      host: p.host,
+      hostSlot: p.hostSlot,
+      name: p.name,
+      creator: p.creator,
+      startFor: p.startFor,
+      direct: Array.isArray(p.direct) ? p.direct.slice(0, CAPACITY) : [],
+      seen: performance.now(),
+    });
   }
   if (session.host) {
     if (
@@ -347,7 +519,9 @@ function receiveNetwork(session, id, data) {
           });
         }
         setNetworkStatus(
-          session.peers.size ? "Онлайн · " + (session.peers.size + 1) + " / 14" : "Онлайн · поиск игроков",
+          session.peers.size || session.code
+            ? "Онлайн · " + (session.peers.size + 1) + " / 14"
+            : "Онлайн · поиск игроков",
         );
       }
       if (peer.joinId > data.joinId) return;
@@ -390,6 +564,19 @@ function receiveNetwork(session, id, data) {
   }
   if (id !== session.peer) return;
   if (data.joinId !== undefined && data.joinId !== session.joinId) return;
+  if (session.code && data.handoff && session.hadRemoteFrame) {
+    const transfer = data.handoff;
+    if (!Array.isArray(transfer.slots) || !transfer.slots.every(Array.isArray)) return;
+    const own = transfer.slots.find(([token]) => token === session.token);
+    if (!own || own[1] !== session.slot || !transfer.world?.actors?.[own[1]]) return;
+    session.progress = playerProgress(match.hero);
+    session.transfer = transfer;
+    session.peer = null;
+    session.hadRemoteFrame = false;
+    session.known.delete(id);
+    becomeHost(session, true);
+    return;
+  }
   if (data.depart) {
     session.cooldown.set(id, performance.now() + 6500);
     forgetPeer(session, id);
@@ -397,8 +584,9 @@ function receiveNetwork(session, id, data) {
   }
   if (data.full) {
     if (session.code) {
-      stopLink();
-      setNetworkStatus("Комната заполнена");
+      session.cooldown.set(id, performance.now() + 2000);
+      forgetPeer(session, id);
+      setNetworkStatus("Комната заполнена. Ждём свободное место…");
     } else publicPlay(session.shard + 1);
     return;
   }
@@ -732,17 +920,21 @@ function hostFrame(now) {
     .filter((a) => !a.id)
     .map((a) => [a.slot, a.version, a.deaths].join("/"))
     .join(",");
-  if (!link.packing && now - link.checkpointAt >= (revision !== link.savedRevision ? 350 : 1600)) {
+  if (
+    !link.code &&
+    !link.packing &&
+    now - link.checkpointAt >= (revision !== link.savedRevision ? 350 : 1600)
+  ) {
     link.savedRevision = revision;
     link.checkpointAt = now;
-    sendTransfer(link, {
-      world: checkpoint(match),
-      slots: [
-        [link.token, match.hero.slot],
-        ...[...link.peers.values()].map((peer) => [peer.token, peer.slot]),
-      ],
-    }).catch(() => {});
+    sendTransfer(link, worldTransfer(link)).catch(() => {});
   }
+}
+function worldTransfer(s) {
+  return {
+    world: checkpoint(match),
+    slots: [[s.token, match.hero.slot], ...[...s.peers.values()].map((peer) => [peer.token, peer.slot])],
+  };
 }
 function requestResync(s) {
   const now = performance.now();

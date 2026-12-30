@@ -15,6 +15,10 @@ function lobby() {
     state: "room",
     volumes: {},
     gameSound() {},
+    refreshLobby() {},
+    showLobby() {
+      env.state = "room";
+    },
     showMatch() {
       env.state = "play";
     },
@@ -27,8 +31,8 @@ function lobby() {
       `
     link={token:"local",created:50,joined:0,known:new Map(),peers:new Map(),cooldown:new Map(),
       room:{getPeers:()=>({})},channel:{send:async()=>{}},host:false};
-    ({link,hostOrder,Match,becomeHost,checkpoint,stepsFor,STEP,predictStep,reconcile,enqueueInputs,remoteInputs,
-      snapshot,readFrame,resetStream,interpolate,tick:()=>maintainRoom(link),message:data=>receiveNetwork(link,"other",data)})
+    ({link,hostOrder,Match,becomeHost,checkpoint,stepsFor,startPrivateMatch,bestRoomHost,forgetPeer,STEP,predictStep,reconcile,enqueueInputs,remoteInputs,
+      snapshot,readFrame,resetStream,interpolate,tick:()=>maintainRoom(link),message:(data,id="other")=>receiveNetwork(link,id,data)})
   `,
     env,
   );
@@ -287,4 +291,131 @@ test("Host migration restores a revenge mark only when the original rival return
   assert.equal(env.match.list[2].revenge, 1);
   message({ release: true, joinId: 1 });
   assert.equal(env.match.hero.revenge, null);
+});
+
+function privateRoom(creator = false) {
+  const api = lobby(),
+    s = api.link;
+  Object.assign(s, { code: "ABCDEFGH2345", creator, ready: true });
+  s.room.getTopology = () => ({ peerId: "here", directPeerIds: ["other"] });
+  return api;
+}
+test("Private guests wait through missing relays, long timeouts and a failed welcome without creating a match", () => {
+  const { link, env, step, message, becomeHost } = privateRoom();
+  link.ready = false;
+  step(12000);
+  link.ready = true;
+  step(12000);
+  assert.equal(link.host, false);
+  assert.equal(env.match, null);
+  message({ presence: { token: "owner", host: true, free: true } });
+  step(350);
+  assert.equal(link.peer, "other");
+  message({ welcome: 1 });
+  step(5300);
+  assert.equal(link.peer, null);
+  step(9000);
+  becomeHost(link);
+  assert.equal(link.host, false);
+  assert.equal(env.state, "room");
+  assert.equal(env.match, null);
+});
+test("A private lobby starts only on the creator's explicit action and a guest cannot restart it", () => {
+  const owner = privateRoom(true),
+    guest = privateRoom();
+  owner.step(30000);
+  assert.equal(owner.link.host, false);
+  guest.startPrivateMatch(guest.link);
+  assert.equal(guest.env.match, null);
+  owner.startPrivateMatch(owner.link);
+  assert.ok(owner.link.host && owner.env.match.network);
+  const match = owner.env.match;
+  owner.startPrivateMatch(owner.link);
+  assert.equal(owner.env.match, match);
+  guest.message({ presence: { creator: true, token: "boss", host: true, free: true } });
+  guest.step(350);
+  guest.message({ full: true });
+  guest.step(18000);
+  assert.equal(guest.link.host, false);
+  assert.equal(guest.env.match, null);
+});
+test("A-B-C picks the central host once, even if the bridge later disappears", () => {
+  const owner = privateRoom(true),
+    bridge = privateRoom(),
+    guest = privateRoom();
+  owner.message({ presence: { token: "bridge", direct: ["here", "remote"] } });
+  owner.message({ presence: { token: "third", direct: ["other"] } }, "remote");
+  owner.startPrivateMatch(owner.link);
+  assert.equal(owner.link.startFor, "bridge");
+  assert.equal(owner.env.match, null);
+  const command = { presence: { creator: true, token: "owner", host: false, startFor: owner.link.startFor } };
+  bridge.link.token = "bridge";
+  guest.link.token = "third";
+  for (const client of [bridge, guest]) {
+    client.message(command);
+    client.step(350);
+  }
+  assert.equal(bridge.link.host, true);
+  assert.equal(guest.link.host, false);
+  const world = bridge.env.match;
+  bridge.message(command);
+  bridge.step(700);
+  assert.equal(bridge.env.match, world);
+  for (const client of [owner, guest]) {
+    client.message({ presence: { host: true, token: "bridge", free: true } });
+    client.step(350);
+    assert.equal(client.link.peer, "other");
+    client.forgetPeer(client.link, "other");
+    client.step(18000);
+    client.startPrivateMatch(client.link);
+    assert.ok(!client.link.host && !client.env.match);
+  }
+});
+test("A private guest can resume a match only on explicit handoff from its own host", () => {
+  const { link, env, message, Match, checkpoint, step } = privateRoom();
+  const arena = new Match("Host", () => {});
+  arena.network = true;
+  arena.replaceSlot(1, true, "Next");
+  arena.time = 75;
+  message({ presence: { host: true, token: "boss", free: true } });
+  step(350);
+  Object.assign(link, { slot: 1, hadRemoteFrame: true, welcomed: true });
+  env.match = new Match("Next", () => {});
+  env.state = "play";
+  const handoff = {
+    world: checkpoint(arena),
+    slots: [
+      ["boss", 0],
+      ["local", 1],
+    ],
+  };
+  message({ handoff }, "outsider");
+  assert.equal(link.host, false);
+  message({ handoff });
+  assert.equal(link.host, true);
+  assert.equal(env.match.time, 75);
+  assert.equal(env.match.hero.slot, 1);
+});
+test("A private disconnect discards frozen state, then reconnects to the same arena", () => {
+  const { link, env, Match, message, step, forgetPeer } = privateRoom();
+  const host = { presence: { host: true, token: "boss", free: true } };
+  message(host);
+  step(350);
+  const first = link.joinId;
+  env.match = new Match("Guest", () => {});
+  env.match.hero.kills = 7;
+  env.state = "play";
+  Object.assign(link, { hadRemoteFrame: true, welcomed: true });
+  forgetPeer(link, "other");
+  assert.equal(link.progress.kills, 7);
+  assert.equal(env.match, null);
+  assert.equal(env.state, "room");
+  step(9000);
+  assert.equal(link.host, false);
+  message(host);
+  step(350);
+  assert.equal(link.peer, "other");
+  assert.ok(link.joinId > first);
+  message({ welcome: 1, joinId: first });
+  assert.ok(!link.welcomed);
 });

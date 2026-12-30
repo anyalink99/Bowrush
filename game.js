@@ -209,6 +209,7 @@ function saveRun() {
 function home() {
   saveRun();
   stopLink();
+  syncRoomAddress("");
   state = "menu";
   match = null;
   menu.hidden = menu.inert = false;
@@ -224,6 +225,7 @@ function resume() {
   document.activeElement?.blur();
 }
 function start() {
+  syncRoomAddress("");
   stats.name = $("#nickname").value.trim();
   save();
   pointer = null;
@@ -307,47 +309,172 @@ $("#start").onsubmit = (e) => {
   if (mode === "online") joinArena();
   else start();
 };
-function joinArena(code = "") {
+function syncRoomAddress(code) {
+  const hash = code ? "#room=" + code : "";
+  if (location.hash !== hash) {
+    const url = new URL(location.href);
+    url.hash = hash;
+    history.replaceState(history.state, "", url);
+  }
+}
+function joinArena(code = "", creator = false) {
+  syncRoomAddress(code);
   stats.name = $("#nickname").value.trim();
   save();
   match = null;
-  dialog(
-    "room",
-    "Поиск арены",
-    '<p id="networkStatus">Подключение…</p><button id="cancel" class="blue">Отмена</button>',
-  );
-  $("#cancel").onclick = home;
-  publicPlay(0, code);
+  if (!code) {
+    dialog(
+      "room",
+      "Поиск арены",
+      '<p id="networkStatus">Подключение…</p><button id="cancel" class="blue">Отмена</button>',
+    );
+    $("#cancel").onclick = home;
+  }
+  publicPlay(0, code, creator);
 }
+const validRoomCode = (code) => /^[A-Z0-9]{4,12}$/.test(code);
 function friendRoom(initial = "") {
   dialog(
     "friends",
     "Играть с друзьями",
-    "<p>Введите одинаковый код на обоих устройствах или создайте комнату и поделитесь ссылкой из паузы.</p>" +
-      '<form id="friendForm"><input id="friendCode" required aria-label="Код комнаты" placeholder="Код комнаты" pattern="[A-Za-z0-9]{4,12}" maxlength="12" autocomplete="off" title="От 4 до 12 латинских букв или цифр">' +
-      '<button class="gold">Войти</button></form><button class="blue" id="create">Создать комнату</button>',
+    '<form id="friendForm"><label for="friendName">Твой ник</label><input id="friendName" maxlength="14" placeholder="Лучник" autocomplete="off">' +
+      '<label for="friendCode">Код комнаты</label><input id="friendCode" required placeholder="Код из приглашения" autocomplete="off" spellcheck="false" autocapitalize="characters">' +
+      '<button class="gold">Войти по коду</button></form>' +
+      (initial ? "" : '<button class="blue" id="create">Создать комнату</button>'),
   );
-  $("#friendCode").value = initial;
+  const field = $("#friendCode");
+  field.value = initial;
+  if (initial && initial.length < 12)
+    field.insertAdjacentHTML(
+      "afterend",
+      '<p class="oldInvite">Приглашение старой версии. Попросите создателя прислать новый код из 12 знаков.</p>',
+    );
+  $("#friendName").value = $("#nickname").value;
+  function enter(code, creator) {
+    $("#nickname").value = $("#friendName").value.trim();
+    $("#online").click();
+    joinArena(code, creator);
+  }
+  field.oninput = () => {
+    field.setCustomValidity("");
+    $(".oldInvite")?.remove();
+  };
   $("#friendForm").onsubmit = (e) => {
     e.preventDefault();
-    $("#online").click();
-    joinArena($("#friendCode").value.toUpperCase());
+    let code = field.value.trim();
+    if (code.includes("#")) code = new URLSearchParams(code.split("#")[1]).get("room") || "";
+    code = code.trim().toUpperCase();
+    if (!validRoomCode(code) || code.length !== 12) {
+      field.setCustomValidity("Нужен новый код из 12 латинских букв или цифр");
+      field.reportValidity();
+      return;
+    }
+    enter(code, false);
   };
-  $("#create").onclick = () => {
-    $("#online").click();
-    joinArena(
-      Array.from(
-        crypto.getRandomValues(new Uint8Array(6)),
-        (n) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[n % 32],
-      ).join(""),
-    );
+  if ($("#create"))
+    $("#create").onclick = () =>
+      enter(
+        Array.from(
+          crypto.getRandomValues(new Uint8Array(12)),
+          (n) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[n % 32],
+        ).join(""),
+        true,
+      );
+}
+function bindCopyRoom(code) {
+  const button = $("#copyRoom");
+  const url = new URL(location.href);
+  url.hash = "room=" + code;
+  const label = button.textContent;
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url.href);
+      button.textContent = "Ссылка скопирована";
+      setTimeout(() => (button.textContent = label), 1800);
+    } catch {
+      window.prompt("Ссылка на комнату", url.href);
+    }
   };
-  $("#friendCode").focus();
+}
+function showLobby(s) {
+  canvas.hidden = true;
+  menu.hidden = false;
+  dialog(
+    "room",
+    "Лобби",
+    '<div class="lobby"><div class="invite"><div class="roomKey">' +
+      s.code +
+      "</div>" +
+      '<button id="copyRoom">Скопировать ссылку</button>' +
+      '<p role="status" id="networkStatus">Подключение…</p></div>' +
+      '<div class="roomList"><div id="roomCount"></div><div id="roomMembers"></div></div>' +
+      '<div class="roomActions">' +
+      (s.creator && !s.started ? '<button class="gold" disabled id="launch">Начать бой</button>' : "") +
+      '<button class="blue" id="cancel">Выйти</button></div></div>',
+  );
+  bindCopyRoom(s.code);
+  $("#cancel").onclick = home;
+  if ($("#launch")) $("#launch").onclick = () => startPrivateMatch(s);
+  refreshLobby(s);
+}
+function refreshLobby(s) {
+  if (link !== s || state !== "room" || !$("#roomMembers")) return;
+  const direct = s.ready ? s.room.getTopology().directPeerIds : [];
+  const roster = [[stats.name || "Лучник", s.creator ? "Вы · Создатель" : "Вы"]];
+  for (const [id, p] of s.known) {
+    const role = p.host ? "Хост" : p.creator ? "Создатель" : "";
+    const path = direct.includes(id) ? "Напрямую" : "Через игрока";
+    roster.push([String(p.name || "Лучник").slice(0, 14), [role, path].filter(Boolean).join(" · ")]);
+  }
+  const key = JSON.stringify(roster);
+  const list = $("#roomMembers");
+  if (list.dataset.members !== key) {
+    list.dataset.members = key;
+    $("#roomCount").textContent = "Игроки  " + roster.length + " / " + CAPACITY;
+    list.innerHTML = roster.map(([name, details]) => row(name, details)).join("");
+  }
+  const launch = $("#launch");
+  if (launch)
+    launch.disabled =
+      !s.ready ||
+      !!s.startFor ||
+      s.started ||
+      roster.length > CAPACITY ||
+      [...s.known.values()].some((p) => p.creator || p.host);
+}
+function refreshPlayers() {
+  if (!link || !match || state !== "pause" || !$("#players")) return;
+  const players = match.list.filter((a) => !a.id);
+  const host = link.host ? match.hero.slot : link.known.get(link.peer)?.hostSlot;
+  const names = players.map((a) => a.name + (a.slot === host ? " (хост)" : "")).join(" · ");
+  if ($("#players").textContent !== names) $("#players").textContent = names;
+  const caption =
+    (link.host || link.hadRemoteFrame ? "Бой продолжается" : "Подключение…") +
+    " · Игроков " +
+    players.length +
+    " / " +
+    CAPACITY;
+  if ($("#playerCount").textContent !== caption) $("#playerCount").textContent = caption;
 }
 $("#friends").onclick = () => friendRoom();
 function openInvite() {
-  const code = new URLSearchParams(location.hash.slice(1)).get("room");
-  if (state === "menu" && /^[A-Z0-9]{4,12}$/i.test(code || "")) friendRoom(code.toUpperCase());
+  const raw = new URLSearchParams(location.hash.slice(1)).get("room");
+  const code = (raw || "").trim().toUpperCase();
+  if (!validRoomCode(code)) {
+    syncRoomAddress(link?.code || "");
+    return;
+  }
+  if (link?.code === code) {
+    syncRoomAddress(code);
+    return;
+  }
+  if (link || state === "play" || state === "pause") {
+    syncRoomAddress(link?.code || "");
+    if (!window.confirm("Выйти из текущей игры и открыть приглашение в " + code + "?")) return;
+    home();
+  }
+  syncRoomAddress(code);
+  friendRoom(code);
 }
 window.addEventListener("hashchange", openInvite);
 
@@ -431,7 +558,7 @@ function pause() {
     "pause",
     link ? "Онлайн" : "Пауза",
     '<div class="runInfo">' +
-      (link ? "<p>Бой продолжается · Игроков " + match.list.filter((a) => !a.id).length + " / 14</p>" : "") +
+      (link ? '<p id="playerCount"></p>' : "") +
       (link?.code ? '<button id="copyRoom">Код ' + link.code + " · Скопировать ссылку</button>" : "") +
       (link ? '<p id="players"></p>' : "") +
       row("Счёт / смерти", match.hero.kills + " / " + match.hero.deaths) +
@@ -470,24 +597,8 @@ function pause() {
       '<div class="actions"><button class="gold" id="go">Продолжить</button><button class="blue" id="exit">В меню</button></div></div>',
   );
 
-  if (link)
-    $("#players").textContent = match.list
-      .filter((a) => !a.id)
-      .map((a) => a.name)
-      .join(" · ");
-  if (link?.code) {
-    const url = new URL(location.href);
-    url.hash = "room=" + link.code;
-    $("#copyRoom").onclick = async (e) => {
-      const button = e.currentTarget;
-      try {
-        await navigator.clipboard.writeText(url.href);
-        button.textContent = "Ссылка скопирована";
-      } catch {
-        window.prompt("Ссылка на комнату", url.href);
-      }
-    };
-  }
+  refreshPlayers();
+  if (link?.code) bindCopyRoom(link.code);
   drawBuild(true);
   $("#pauseTheme").textContent = $("#theme").textContent;
   $("#pauseTheme").onclick = $("#theme").onclick;
@@ -715,7 +826,9 @@ function layoutChanged() {
   }
   if (blocked)
     $("#rotateStatus").textContent = link
-      ? "Онлайн-бой продолжается"
+      ? match
+        ? "Онлайн-бой продолжается"
+        : "Лобби доступно в горизонтальном режиме"
       : match && state === "play"
         ? "Бой на паузе"
         : "";
