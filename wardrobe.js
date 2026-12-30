@@ -86,8 +86,19 @@ function drawSkin(a, t) {
       }
     if (level >= 100) oval(0, 5, 34, 26, "transparent", trim, 1);
   }
+  // The translucent robe should reveal the arena, not the feet and wings behind the face.
+  if (body === 3) {
+    c.save();
+    const x = -a.recoil * 25 * Math.cos(a.aim);
+    const y = -a.recoil * 25 * Math.sin(a.aim);
+    c.beginPath();
+    c.rect(-64, -64, 128, 128);
+    c.moveTo(x + 20, y);
+    c.arc(x, y, 20, 0, TAU);
+    c.clip("evenodd");
+  }
   for (const k of [-1, 1]) {
-    const y = 5 + k * Math.sin(a.walk) * 2;
+    const y = 8 + k * Math.sin(a.walk) * 1.5;
     box(k * 8 - 5, y, 10, 13, 4, head === 11 ? main : dark, dark, 1.6);
     if (head === 11) box(k * 8 - 4, y + 8, 8, 4, 2, bone);
   }
@@ -136,18 +147,22 @@ function drawSkin(a, t) {
       break;
   }
   c.restore();
-  oval(-6, 0, 17, 18, body === 1 ? trim : main, dark, 2);
-  mirror(() => {
-    if (body === 1) path("M-16 10L-14 21L-3 23L3 17L0 10Z", trim, dark);
-    if (body === 2 || body === 3) path("M-10 11L-25 20L-21 6Z", main, dark);
-    oval(3, 16, 6, 5, body === 1 ? trim : main, dark, 2);
-    if (body === 1) path("M-13 18L-6 20", null, accent, 2);
-  });
-  // Keep the face upright when aiming left.
+  // Clothing adds edges to one silhouette. Only the face flips when aiming left.
+  if (body === 1)
+    mirror(() => {
+      path("M-16 10L-14 21L-3 23L3 17L0 10Z", trim, dark);
+      path("M-13 18L-6 20", null, accent, 2);
+    });
+  if (body === 2 || body === 3) mirror(() => path("M-10 11L-25 20L-21 6Z", main, dark));
+  if (body === 3) {
+    c.restore();
+    c.rotate(a.aim);
+    c.translate(-a.recoil * 25, 0);
+    c.globalAlpha *= 0.76;
+  }
+  oval(0, 0, 20, 20, main, dark, 2.6);
   c.save();
   if (Math.cos(a.aim) < 0) c.scale(1, -1);
-  oval(0, -2, 19, 19, main, dark, 2.6);
-  path("M-17 2Q-8 20 16 6Q5 23 -11 12Z", "#00000026");
   if (head === 10) path("M-18 -9Q-38 -6 -32 11Q-24 4 -14 12Z", main, dark);
   if (head === 11) {
     path("M-15 -12L-17 -25L-3 -18M6 -18L17 -25L16 -9", main, dark, 2.5);
@@ -199,7 +214,7 @@ function drawSkin(a, t) {
   }
   if (head === 5 || head === 7 || level >= 100) path("M-1 -14L3 -19L7 -14L3 -9Z", accent, dark, 1.2);
   c.restore();
-  path("M24 -23L11 0L24 23", null, dark, 1.4);
+  path("M24 -23L20 0L24 23", null, dark, 1.4);
   const bowPath = [
     "M24 -23Q45 0 24 23",
     "M21 -24L31 -16L33 -2L33 2L31 16L21 24",
@@ -212,11 +227,11 @@ function drawSkin(a, t) {
     if (bow === 2) oval(24, 21, 4, 4, trim, dark, 1.6);
     if (bow === 3 || level >= 20) path("M26 16L28 10L34 15L32 20Z", accent, dark, 1.3);
   });
-  path("M12 0H43", null, dark, 2.6);
+  path("M20 0H43", null, dark, 2.6);
   c.translate(42, 0);
   arrowTrim(skin, dark, true);
   c.translate(-42, 0);
-  oval(19, 1, 4, 4, head === 11 ? bone : main, dark, 1.8);
+  oval(20, 0, 4, 4, head === 11 ? bone : main, dark, 1.8);
   c.restore();
 }
 
@@ -330,7 +345,7 @@ function openWardrobe() {
     try {
       c.translate(300, 245);
       c.scale(5.2, 5.2);
-      oval(0, 13, 28, 8, "#59422822");
+      oval(0, 19, 25, 6, "#59422822");
       actor.walk = t * 3;
       drawSkin(actor, t);
       if (!fields[4].parentElement.hidden) {
