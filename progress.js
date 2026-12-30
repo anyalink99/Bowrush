@@ -20,7 +20,7 @@ function checkpoint(m) {
   const refs = new Map(m.list.map((actor, index) => [actor, index]));
   refs.set(neutral, -1);
   const encode = (key, value) => {
-    if (key === "choices") return value.map((card) => upgrades.indexOf(card));
+    if (key === "choices") return value.map(cardId);
     if (refs.has(value) && key !== "") return { actorRef: refs.get(value) };
     if (value instanceof Set)
       return { targetRefs: [...value].map((a) => refs.get(a)).filter(Number.isInteger) };
@@ -49,7 +49,7 @@ function restoreCheckpoint(data, slot, sound) {
   const match = Object.create(Match.prototype);
   match.list = data.actors.map(() => ({}));
   const decode = (key, value) => {
-    if (key === "choices") return value.map((i) => upgrades[i]).filter(Boolean);
+    if (key === "choices") return value.map(cardById).filter(Boolean);
     if (value?.actorRef === -1) return neutral;
     if (Number.isInteger(value?.actorRef)) return match.list[value.actorRef];
     if (value?.targetRefs) return new Set(value.targetRefs.map((i) => match.list[i]));
@@ -80,7 +80,7 @@ function playerProgress(a) {
   return Object.fromEntries([
     ...Object.entries(a.skills),
     ["chargedAt", a.chargedAt],
-    ["cards", a.choices.map((u) => upgrades.indexOf(u))],
+    ["cards", a.choices.map(cardId)],
 
     ["reroll", a.reroll],
     ...["level", "xp", "next", "hp", "pending", "kills", "deaths", "dragons", "bestCombo"].map((k) => [
@@ -112,7 +112,7 @@ function restorePlayer(a, saved) {
 
   a.reroll = integer("reroll", 0, 1, 1);
   if (a.pending && Array.isArray(saved.cards)) {
-    const cards = [...new Set(saved.cards.filter(Number.isInteger).map((i) => upgrades[i]))];
+    const cards = [...new Set(saved.cards.filter(Number.isInteger).map(cardById))];
     if (validDraft(a, cards)) a.choices = cards;
   }
   a.hp = Number.isFinite(saved.hp) && saved.hp > 0 ? clamp(saved.hp, 1, a.max) : a.max;

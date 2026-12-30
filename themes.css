@@ -287,3 +287,82 @@
     animation: none;
   }
 }
+
+#removals {
+  pointer-events: auto;
+  background: #fff9ee;
+  color: #303838;
+  box-shadow:
+    0 3px 0 #53373477,
+    0 6px 25px #352c2b33;
+  border-radius: 12px;
+  padding: 10px;
+  margin: 0 auto 10px;
+  width: min(100%, 560px);
+  font: 14px Nunito;
+}
+.removalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  gap: 8px;
+  font: 14px Russo;
+}
+#closeRemovals {
+  padding: 7px 12px;
+  border-radius: 6px;
+  color: white;
+  background: #384447;
+}
+#removalList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 5px;
+  max-height: min(21vh, 142px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#removalList,
+#removalList button {
+  touch-action: pan-y;
+}
+#removalList button {
+  background: #f6dfd6;
+  color: #802c27;
+  border-radius: 6px;
+  padding: 8px;
+  min-height: 38px;
+  overflow-wrap: anywhere;
+}
+#removalList button:hover {
+  background: #8c3831;
+  color: white;
+}
+#tray:has(#removals:not([hidden])) .draft {
+  display: none;
+}
+@media (orientation: portrait) {
+  #hud:has(#removals:not([hidden])) #dash {
+    bottom: min(47vh, 375px);
+  }
+  #removalList {
+    max-height: min(19vh, 152px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #removalList button {
+    padding: 5px;
+    font-size: 13px;
+  }
+}
+@media (max-height: 460px) {
+  #removalList {
+    max-height: 23vh;
+  }
+  #removals {
+    padding: 6px;
+  }
+  .removalHeader {
+    margin-bottom: 4px;
+  }
+}

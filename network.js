@@ -299,7 +299,7 @@ function receiveNetwork(session, id, data) {
       data.pick < 3 &&
       data.version === a.version
     )
-      match.choose(data.pick, a);
+      match.choose(data.pick, a, data.removalId);
     return;
   }
   if (id !== session.peer) return;
@@ -368,7 +368,7 @@ function snapshot(m, peer) {
     reroll: guest.reroll,
 
     zones: m.zones.map(({ x, y, r, type }) => ({ x, y, r, type })),
-    cards: guest.choices.map((u) => upgrades.indexOf(u)),
+    cards: guest.choices.map(cardId),
     shots: m.shots
       .filter((s) => !s.hidden && Math.abs(s.x - guest.x) < 1300 && Math.abs(s.y - guest.y) < 950)
       .map((s) => [
@@ -468,10 +468,7 @@ function readFrame(f) {
   a.choices = link.cards || [];
   if (f.version !== link.version) {
     link.version = f.version;
-    link.cards = m.choices = f.cards
-      .slice(0, 3)
-      .map((i) => upgrades[i])
-      .filter(Array.isArray);
+    link.cards = m.choices = f.cards.slice(0, 3).map(cardById).filter(Array.isArray);
   }
   Object.assign(m, {
     time: f.t,

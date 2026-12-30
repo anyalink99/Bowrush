@@ -5,9 +5,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const simulation = fs.readFileSync(path.join(__dirname, "arena.js"), "utf8");
-const { Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX, isExile } =
+const { Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX, exileCard, exileOptions } =
   vm.runInNewContext(
-    simulation + "\n({ Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX,isExile })",
+    simulation +
+      "\n({ Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX,exileCard,exileOptions })",
   );
 const idle = { x: 0, y: 0, aim: 0, fire: false, dash: false };
 function duel() {
@@ -135,8 +136,9 @@ test("Queued rewards preserve choices, even after 200 levels", () => {
     m.offer();
     assert.equal(new Set(m.choices).size, 3);
     const card = m.choices[i % 3];
-    ranks += isExile(a, card) ? -a.skills[card[0]] : 1;
-    m.choose(i % 3);
+    const remove = card === exileCard ? exileOptions(a)[0] : null;
+    ranks += remove ? -a.skills[remove[0]] : 1;
+    m.choose(i % 3, a, upgrades.indexOf(remove));
   }
   assert.equal(a.level, 203);
   assert.equal(
@@ -471,10 +473,10 @@ test("Milestones follow queued levels and a reroll does not consume a level", ()
     m.revise(a, -1);
     assert.equal(a.version, version);
     assert.equal(a.pending, 21 - i);
-    m.choose(0);
+    m.choose(1);
   }
 });
-test("Every seventh draft replaces only as many slots as owned disruptive skills", () => {
+test("Seventh drafts reserve one action at most and keep two upgrades through rerolls", () => {
   const names = ["Орбита", "Бумеранг", "Наведение", "Вихрь"];
   for (const level of [7, 14, 21, 35, 70])
     for (let n = 0; n <= 4; n++) {
@@ -487,14 +489,46 @@ test("Every seventh draft replaces only as many slots as owned disruptive skills
       m.offer();
       for (let j = 0; j < 2; j++) {
         assert.equal(a.choices.length, 3);
-        assert.equal(a.choices.filter((u) => isExile(a, u)).length, Math.min(n, 3));
+        assert.equal(a.choices.filter((u) => u === exileCard).length, Math.min(n, 1));
+        assert.equal(exileOptions(a).length, n);
+        assert.ok(a.choices.slice(1).every((u) => upgrades.includes(u)));
         assert.equal(new Set(a.choices).size, 3);
         m.revise(a, -1);
       }
-      m.choose(0);
+      m.choose(1);
       assert.equal(a.pending, 1);
-      assert.ok(!a.choices.some((u) => isExile(a, u)));
+      assert.ok(!a.choices.includes(exileCard));
+      for (const name of names.slice(0, n)) assert.ok(a.skills[name]);
     }
+});
+test("All 13 disruptive skills are accessible from one list, and a normal choice leaves them intact", () => {
+  const m = duel(),
+    a = m.hero;
+  for (const name of [
+    "Орбита",
+    "Бумеранг",
+    "Наведение",
+    "Вихрь",
+    "Гравитация",
+    "Чёрная дыра",
+    "Гигантизм",
+    "Спираль",
+    "Двойная орбита",
+    "Стеклянная пушка",
+    "Пулемёт",
+    "Колосс",
+    "Сингулярность",
+  ])
+    grant(a, name);
+  a.level = 28;
+  a.pending = 1;
+  m.offer();
+  assert.equal(exileOptions(a).length, 13);
+  assert.equal(a.choices.filter((u) => u === exileCard).length, 1);
+  const owned = Object.keys(a.skills);
+  m.choose(2);
+  assert.equal(a.pending, 0);
+  assert.ok(owned.every((name) => a.skills[name] >= 1));
 });
 test("Exile removes all ranks, disables dependent evolutions and allows reacquisition", () => {
   const m = duel(),
@@ -507,7 +541,12 @@ test("Exile removes all ranks, disables dependent evolutions and allows reacquis
   a.level = 14;
   a.pending = 1;
   m.offer();
-  m.choose(a.choices.indexOf(upgrades[10]));
+  m.choose(0);
+  m.choose(0, a, 11); // Owned but not disruptive
+  m.choose(0, a, 13); // Disruptive but not owned
+  assert.equal(a.pending, 1);
+  assert.equal(a.orbit, 5);
+  m.choose(0, a, 10);
   assert.equal(a.orbit, 0);
   assert.equal(a.skills["Орбита"], undefined);
   assert.equal(a.pending, 0);
@@ -533,7 +572,11 @@ test("Exiling a health modifier preserves the fraction of HP", () => {
   a.hp = a.max * 0.5;
   a.pending = 1;
   m.offer();
-  m.choose(0);
+  m.choose(
+    0,
+    a,
+    upgrades.findIndex((u) => u[0] === "Колосс"),
+  );
   assert.equal(a.max, 155);
   assert.equal(a.hp, 77.5);
 });
@@ -648,8 +691,8 @@ test("Checkpoints and online progression keep trajectories, draft and exile stat
   assert.equal(b.orbit, 5);
   assert.equal(b.tesla, 1);
   assert.equal(b.chargedAt, 14);
-  assert.equal(b.choices[0][0], "Орбита");
-  assert.equal(w.choices[0][0], "Орбита");
+  assert.equal(b.choices[0][0], "Изгнать навык");
+  assert.equal(w.choices[0][0], "Изгнать навык");
   assert.equal(b.reroll, 0);
   assert.equal(b.choices.length, 3);
 });

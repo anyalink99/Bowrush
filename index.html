@@ -11,14 +11,14 @@
     <link rel="icon" href="assets/archer.svg" />
     <link id="sandStyle" rel="stylesheet" href="style.css?v=3" />
     <link id="classicStyle" rel="stylesheet" media="not all" href="classic.css?v=3" />
-    <link rel="stylesheet" href="themes.css?v=5" />
-    <script defer src="assets/effects.js?v=5"></script>
-    <script defer src="arena.js?v=5"></script>
+    <link rel="stylesheet" href="themes.css?v=6" />
+    <script defer src="assets/effects.js?v=6"></script>
+    <script defer src="arena.js?v=6"></script>
     <script defer src="art.js?v=4"></script>
-    <script defer src="progress.js?v=5"></script>
+    <script defer src="progress.js?v=6"></script>
     <script defer src="classic.js?v=3"></script>
-    <script defer src="network.js?v=5"></script>
-    <script defer src="game.js?v=5"></script>
+    <script defer src="network.js?v=6"></script>
+    <script defer src="game.js?v=6"></script>
   </head>
   <body>
     <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
@@ -124,6 +124,12 @@
           <div id="badge"></div>
           <button id="reroll">Переброс</button>
         </div>
+        <section id="removals" hidden aria-label="Изгнание">
+          <div class="removalHeader">
+            <strong>Снять все ранги навыка</strong><button id="closeRemovals" type="button">Назад</button>
+          </div>
+          <div id="removalList"></div>
+        </section>
         <div id="choices"></div>
       </div>
       <button class="round" id="pause" aria-label="Пауза">

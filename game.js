@@ -65,7 +65,8 @@ const volumes = {
   level: 0.245,
   dash: 0.23,
   gem: 0.16,
-  crystal: 0.14,
+  crystal: 0.115,
+  heart: 0.155,
   loss: 0.38,
 };
 const buffers = {},
@@ -90,7 +91,11 @@ function sound(which, combo = 0) {
   if (audioContext.state === "suspended") audioContext.resume().catch(() => {});
   const now = audioContext.currentTime;
   const group = which === "crit" ? "hit" : which;
-  if (now - played[group] < (group === "hit" ? 0.045 : group === "crystal" ? 0.105 : 0.06)) return;
+  if (
+    now - played[group] <
+    (group === "hit" ? 0.045 : group === "crystal" ? 0.155 : group === "heart" ? 0.26 : 0.06)
+  )
+    return;
   played[group] = now;
   let key = which;
   if (which === "hit") {
@@ -108,7 +113,10 @@ function sound(which, combo = 0) {
   const src = audioContext.createBufferSource(),
     gain = audioContext.createGain();
   src.buffer = buffers[key];
-  src.playbackRate.value = rand(0.96, 1.04) + Math.min(0.18, combo * 0.013);
+  src.playbackRate.value =
+    which === "crystal" || which === "heart"
+      ? rand(0.94, 1.02)
+      : rand(0.96, 1.04) + Math.min(0.18, combo * 0.013);
   gain.gain.value = volumes[which];
   src.connect(gain);
   gain.connect(master);
@@ -393,6 +401,7 @@ function drawBuild(force = false) {
 }
 function pause() {
   if (state !== "play") return;
+  closeRemovals();
 
   dialog(
     "pause",
@@ -476,12 +485,34 @@ shade.onclick = (e) => {
 const tray = $("#tray");
 let shownChoices, selection;
 function finishSelection() {
+  closeRemovals();
   selection = null;
   tray.classList.remove("picked");
   tray.inert = false;
   shownChoices = null;
 }
-function showSelection(i) {
+const removals = $("#removals");
+function closeRemovals() {
+  removals.hidden = true;
+  $("#removalList").replaceChildren();
+}
+$("#closeRemovals").onclick = closeRemovals;
+function toggleRemovals(i) {
+  if (!removals.hidden) return closeRemovals();
+  const version = match.hero.version;
+  for (const u of exileOptions(match.hero)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = u[0] + " ×" + rankOf(match.hero, u[0]);
+    button.onclick = () => {
+      if (match.hero.version === version) choose(i, cardId(u));
+    };
+    $("#removalList").append(button);
+  }
+  removals.hidden = false;
+  $("#removalList").scrollTop = 0;
+}
+function showSelection(i, removalId) {
   const card = $("#choices").children[i];
   if (!card) return;
   selection = { match, until: performance.now() + 360 };
@@ -489,22 +520,27 @@ function showSelection(i) {
   card.classList.add("selected");
   const exile = card.classList.contains("removal");
   card.querySelector("small").textContent = exile ? "✓ Снято" : "✓ Взято";
-  if (exile) card.querySelector("strong").textContent = match.choices[i][0];
+  if (exile) card.querySelector("strong").textContent = upgrades[removalId][0];
   const text = card.querySelector("span");
   text.lastChild.textContent = exile
     ? "Все ранги сняты"
     : "Ранг " + (rankOf(match.hero, match.choices[i][0]) + 1);
   tray.classList.add("picked");
 }
-function choose(i) {
+function choose(i, removalId) {
   if (selection || state !== "play" || !match.choices[i] || performance.now() - choosingAt < 140) return;
-  showSelection(i);
+  if (match.choices[i] === exileCard) {
+    if (removalId === undefined) return toggleRemovals(i);
+    if (!exileOptions(match.hero).includes(upgrades[removalId])) return;
+  }
+  closeRemovals();
+  showSelection(i, removalId);
   if (link && !link.host) {
-    sendNet({ pick: i, version: link.version });
+    sendNet({ pick: i, version: link.version, removalId });
     sound("tap");
     return;
   }
-  match.choose(i);
+  match.choose(i, match.hero, removalId);
   sound("tap");
   syncTray();
 }
@@ -521,6 +557,7 @@ function syncTray() {
     finishSelection();
   }
   if (!match.choices.length || match.hero.hp <= 0) {
+    if (!removals.hidden) closeRemovals();
     tray.hidden = true;
     return;
   }
@@ -535,11 +572,12 @@ function syncTray() {
   reroll.disabled = !canReroll(match.hero);
   reroll.hidden = !!match.hero.reroll && reroll.disabled;
   reroll.textContent = match.hero.reroll ? "Переброс 1/1" : "Переброс 0/1 · ур. " + (level + 5 - (level % 5));
+  closeRemovals();
   shownChoices = match.choices;
   choosingAt = performance.now();
   $("#choices").innerHTML = match.choices
     .map(([name, desc, , color, d], i) => {
-      const exile = isExile(match.hero, match.choices[i]);
+      const exile = match.choices[i] === exileCard;
       const rank = (match.hero.skills[name] || 0) + (exile ? 0 : 1);
       const u = match.choices[i],
         rarity = tiers[u.tier];
@@ -560,11 +598,11 @@ function syncTray() {
           ) +
           " здоровья и лечение";
       if (u.evolution && rank > 1) desc += " · Сила ×" + (1 + 0.25 * Math.log2(rank)).toFixed(2);
-      if (exile) desc = "Снять все ранги. Может выпасть снова.";
+      if (exile) desc = "Открыть список · " + exileOptions(match.hero).length;
       return `<div class="card${exile ? " removal" : ""}" data-tier="${u.tier}">
         <button class="pick"><kbd>${i + 1}</kbd>
         <svg viewBox="-10 -4 68 72"><path d="${d}" stroke-width="4" fill="none"/></svg>
-        <span><small>${label}</small><strong>${exile ? "Изгнать · " : ""}${name}${rank > 1 ? " " + rank : ""}</strong>${desc}</span></button>
+        <span><small>${label}</small><strong>${name}${rank > 1 ? " " + rank : ""}</strong>${desc}</span></button>
         </div>`;
     })
     .join("");
@@ -598,6 +636,10 @@ function end() {
   $("#exit").onclick = home;
 }
 window.addEventListener("keydown", (e) => {
+  if (state === "play" && e.code === "Escape" && !removals.hidden) {
+    closeRemovals();
+    return;
+  }
   if (e.code === "Escape" || (e.code === "KeyP" && ["play", "pause"].includes(state))) {
     if (!e.repeat) {
       if (state === "play") pause();

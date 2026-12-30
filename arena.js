@@ -566,21 +566,32 @@ function syncEvolutions(a) {
   if (!a.bloodShield) a.blood = 0;
   a.gravity = !!(a.orbit && rankOf(a, "Гравитация"));
 }
-function isExile(a, u) {
-  return a.pending > 0 && (a.level - a.pending + 1) % 7 === 0 && disruptive.has(u[0]) && rankOf(a, u[0]) > 0;
+// Separate action, never part of the random upgrade pool.
+const exileCard = Object.assign(
+  [
+    "Изгнать навык",
+    "Выбрать из списка",
+    0,
+    "#922f25",
+    "M7 17H41M19 11H29M12 23L15 51H33L36 23M21 27V44M27 27V44",
+  ],
+  { tier: 0 },
+);
+const cardId = (u) => (u === exileCard ? -1 : upgrades.indexOf(u));
+const cardById = (id) => (id === -1 ? exileCard : upgrades[id]);
+function exileOptions(a) {
+  if (!a.pending || (a.level - a.pending + 1) % 7 !== 0) return [];
+  return upgrades.filter((u) => disruptive.has(u[0]) && rankOf(a, u[0]) > 0);
 }
 function canReroll(a) {
-  return (
-    a.reroll &&
-    (a.choices.some((u) => !isExile(a, u)) || upgrades.some((u) => isExile(a, u) && !a.choices.includes(u)))
-  );
+  return a.reroll > 0;
 }
 function validDraft(a, cards) {
   return (
     cards.length === 3 &&
     new Set(cards).size === 3 &&
-    cards.every((u) => u && (isExile(a, u) || (rankOf(a, u[0]) < u[2] && (!u[6] || u[6](a))))) &&
-    cards.filter((u) => isExile(a, u)).length === Math.min(3, upgrades.filter((u) => isExile(a, u)).length)
+    cards.includes(exileCard) === exileOptions(a).length > 0 &&
+    cards.every((u) => u === exileCard || (u && rankOf(a, u[0]) < u[2] && (!u[6] || u[6](a))))
   );
 }
 const partners = new Map();
@@ -958,17 +969,10 @@ class Match {
   }
   draft(a, skip = []) {
     const level = a.level - a.pending + 1;
-    const removals = level % 7 === 0 ? upgrades.filter((u) => isExile(a, u)) : [];
-    const cards = [];
-    while (removals.length && cards.length < 3) {
-      const fresh = removals.filter((u) => !skip.includes(u));
-      const card = pick(fresh.length ? fresh : removals);
-      cards.push(card);
-      removals.splice(removals.indexOf(card), 1);
-    }
+    const cards = exileOptions(a).length ? [exileCard] : [];
     const firstUpgrade = cards.length;
     const available = upgrades.filter(
-      (u) => !isExile(a, u) && rankOf(a, u[0]) < u[2] && (!u[6] || u[6](a)) && (u.tier !== 4 || level >= 20),
+      (u) => rankOf(a, u[0]) < u[2] && (!u[6] || u[6](a)) && (u.tier !== 4 || level >= 20),
     );
     while (cards.length < 3) {
       const min = level % 10 === 0 ? 3 : cards.length === firstUpgrade && level % 5 === 0 ? 2 : 0;
@@ -1010,11 +1014,13 @@ class Match {
       for (const s of this.shots) if (s.owner === a) s.hole = false;
     }
   }
-  choose(i, a = this.hero) {
+  choose(i, a = this.hero, removalId) {
     const u = a.choices[i];
     if (!u || a.hp <= 0 || !a.pending) return;
-    if (isExile(a, u)) this.removeSkill(a, u);
-    else {
+    if (u === exileCard) {
+      if (!Number.isInteger(removalId) || !exileOptions(a).includes(upgrades[removalId])) return;
+      this.removeSkill(a, upgrades[removalId]);
+    } else {
       if (rankOf(a, u[0]) >= u[2] || (u[6] && !u[6](a))) return;
       a.skills[u[0]] = rankOf(a, u[0]) + 1;
       u[5](a);
@@ -1837,7 +1843,7 @@ class Match {
     const pairs = upgrades.filter((u) => u.needs?.length >= 2);
     const plan = pairs[Math.max(0, a.id - 1) % pairs.length];
     const score = (u) => {
-      if (isExile(a, u)) return plan.needs.includes(u[0]) ? -100 : -20;
+      if (u === exileCard) return -100;
       if (u === plan) return 100;
       if (rankOf(a, u[0]) < plan.requirements[u[0]]) return 90;
       if (u.evolution) return 75;
@@ -2195,7 +2201,7 @@ class Match {
           if (heart) this.heal(a, 32 + a.max * 0.12 * mastery(a, "medkit"));
           else this.earn(a, 1);
           this.burst(d, heart ? "#ff7584" : "#8affff", 5);
-          if (!a.id) this.cue(a, heart ? "gem" : "crystal");
+          if (!a.id) this.cue(a, heart ? "heart" : "crystal");
         } else if (!a.id && r < 88 && clearShot(a, d)) {
           d.x += (a.x - d.x) * dt * 10;
           d.y += (a.y - d.y) * dt * 10;
