@@ -143,7 +143,10 @@ $("#full").hidden = !document.fullscreenEnabled;
 $("#full").onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
+    else {
+      await document.documentElement.requestFullscreen();
+      if (mobile.matches) screen.orientation?.lock?.("landscape")?.catch(() => {});
+    }
   } catch {
     $("#full").hidden = true;
   }
@@ -235,6 +238,7 @@ function showMatch() {
 let terrainReady = false;
 function applyTheme() {
   classic = stats.theme === "classic";
+  document.documentElement.toggleAttribute("data-classic", classic);
   ink = classic ? "#192844" : "#303838";
   $("#sandStyle").media = classic ? "not all" : "all";
   $("#classicStyle").media = classic ? "all" : "not all";
@@ -407,13 +411,14 @@ function pause() {
   dialog(
     "pause",
     link ? "Онлайн" : "Пауза",
-    (link ? "<p>Бой продолжается · Игроков " + match.list.filter((a) => !a.id).length + " / 14</p>" : "") +
+    '<div class="runInfo">' +
+      (link ? "<p>Бой продолжается · Игроков " + match.list.filter((a) => !a.id).length + " / 14</p>" : "") +
       (link?.code ? '<button id="copyRoom">Код ' + link.code + " · Скопировать ссылку</button>" : "") +
       (link ? '<p id="players"></p>' : "") +
       row("Счёт / смерти", match.hero.kills + " / " + match.hero.deaths) +
       row("Драконов", match.hero.dragons) +
       row("Уровень", match.hero.level) +
-      '<div id="build"></div>' +
+      '<div id="build"></div></div>' +
       "<details><summary>Как открыть эволюции</summary><div class='recipes'>" +
       upgrades
         .filter((u) => u.evolution)
@@ -427,9 +432,9 @@ function pause() {
         )
         .join("") +
       "</div></details>" +
-      '<button class="themeSwitch" id="pauseTheme"></button>' +
+      '<div class="runSettings"><button class="themeSwitch" id="pauseTheme"></button>' +
       '<div class="volume"><button id="mute" aria-label="Переключить звук"><svg><use href="#sound"/></svg></button><input id="volume" aria-label="Громкость" type="range" min="0" max="100"><output id="percent"></output></div>' +
-      '<div class="actions"><button class="gold" id="go">Продолжить</button><button class="blue" id="exit">В меню</button></div>',
+      '<div class="actions"><button class="gold" id="go">Продолжить</button><button class="blue" id="exit">В меню</button></div></div>',
   );
 
   if (link)
@@ -637,6 +642,7 @@ function end() {
   $("#exit").onclick = home;
 }
 window.addEventListener("keydown", (e) => {
+  if (rotateNotice.open) return;
   if (state === "play" && e.code === "Escape" && !removals.hidden) {
     closeRemovals();
     return;
@@ -659,7 +665,30 @@ window.addEventListener("blur", pause);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
 });
-window.addEventListener("resize", resize);
+const rotateNotice = $("#rotateNotice");
+rotateNotice.oncancel = (e) => e.preventDefault();
+function layoutChanged() {
+  const blocked = mobile.matches && innerHeight >= innerWidth;
+  if (blocked !== rotateNotice.open) {
+    resetInput();
+    pointer = null;
+    if (blocked) {
+      document.activeElement?.blur();
+      rotateNotice.showModal();
+    } else {
+      rotateNotice.close();
+    }
+  }
+  if (blocked)
+    $("#rotateStatus").textContent = link
+      ? "Онлайн-бой продолжается"
+      : match && state === "play"
+        ? "Бой на паузе"
+        : "";
+  resize();
+}
+window.addEventListener("resize", layoutChanged);
+mobile.addEventListener("change", layoutChanged);
 canvas.onpointerleave = (e) => {
   if (!canvas.hasPointerCapture(e.pointerId)) pointer = null;
 };
@@ -690,7 +719,7 @@ canvas.onpointermove = (e) => {
     if (s?.id !== e.pointerId) continue;
     const dx = e.clientX - s.x,
       dy = e.clientY - s.y,
-      len = Math.max(42, Math.hypot(dx, dy));
+      len = Math.max(stickRange(), Math.hypot(dx, dy));
     s.dx = dx / len;
     s.dy = dy / len;
   }
@@ -703,6 +732,7 @@ canvas.onlostpointercapture =
       for (const k of Object.keys(sticks)) if (sticks[k]?.id === e.pointerId) sticks[k] = null;
     };
 function controls() {
+  if (rotateNotice.open) return idleInput();
   const down = (a, b) => Number(held.has(a) || held.has(b));
   const x = sticks.move?.dx ?? down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft");
   const y = sticks.move?.dy ?? down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp");
@@ -723,8 +753,9 @@ function controls() {
 }
 let last = performance.now();
 function update(now, paint = true) {
-  const active = state === "play";
-  if (!active && !(link && match && state === "pause")) {
+  const active = state === "play" && !rotateNotice.open;
+  const onlineBattle = link && match && (state === "play" || state === "pause");
+  if (!active && !onlineBattle) {
     last = now;
     return;
   }
@@ -748,7 +779,7 @@ function update(now, paint = true) {
       else syncTray();
     }
   }
-  if (paint && !active && link && !document.hidden) drawBuild();
+  if (paint && state === "pause" && link && !document.hidden) drawBuild();
   last = now;
 }
 function frame(now) {
@@ -765,3 +796,4 @@ setInterval(() => {
 requestAnimationFrame(frame);
 
 openInvite();
+layoutChanged();

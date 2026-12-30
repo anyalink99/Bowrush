@@ -10,6 +10,11 @@ let c = canvas.getContext("2d"),
   camY;
 let classic = false,
   ink = "#303838";
+const mobile = matchMedia("(pointer:coarse) and (hover:none)");
+const phoneLayout = () => mobile.matches && vw > vh;
+const safe = { left: 0, right: 0, bottom: 0, top: 0 };
+const railSize = () => clamp(vw * 0.16, 112, 158);
+const stickRange = () => (phoneLayout() ? railSize() * 0.32 : 42);
 const touch = matchMedia("(pointer:coarse)").matches || navigator.maxTouchPoints > 0;
 const terrain = document.createElement("canvas");
 const paths = new Map();
@@ -183,6 +188,7 @@ function makeTerrain() {
   }
   c = main;
 }
+const nameSize = (a) => Math.max(10, Math.max(16, phoneLayout() ? 12 / zoom : 0) / bodyScale(a));
 const archerName = (a) => a.name + " · " + a.level;
 const elementColor = (a) => (a.fire ? "#ff8535" : a.frost ? "#8ae6ff" : "#86d555");
 function archer(a, t) {
@@ -202,8 +208,8 @@ function archer(a, t) {
   title(
     archerName(a),
     0,
-    -46,
-    Math.max(10, 16 / bodyScale(a)),
+    phoneLayout() ? -49 : -46,
+    nameSize(a),
     me || a.id ? ink : "#773768",
     "center",
     "#e6dfce",
@@ -269,6 +275,8 @@ function resize() {
   }
   vw = rect.width;
   vh = rect.height;
+  const style = getComputedStyle(document.documentElement);
+  for (const key of Object.keys(safe)) safe[key] = parseFloat(style.getPropertyValue("--safe-" + key)) || 0;
   dpr = Math.min(devicePixelRatio, 2);
   canvas.width = Math.round(vw * dpr);
   canvas.height = Math.round(vh * dpr);
@@ -288,28 +296,48 @@ function camera(a) {
 }
 function hud(m, sticks) {
   const a = m.hero,
-    small = vw < 865 || vh < 510;
+    phone = phoneLayout(),
+    small = phone || vw < 865 || vh < 510;
   const panel = classic ? "#122d50e6" : "#fffaf0eb",
     edge = classic ? ink : null,
     fg = classic ? "white" : ink,
     own = classic ? "#ffe96b" : "#267278",
     rival = classic ? "#91f7ff" : "#81386c",
-    mid = vw / 2,
-    len = small ? Math.min(182, vw * 0.49) : 252;
+    mid = (vw + safe.left - safe.right) / 2,
+    top = phone ? Math.max(8, safe.top) : 9,
+    len = phone
+      ? clamp((vw - safe.left - safe.right) * 0.28, 155, 250)
+      : small
+        ? Math.min(182, vw * 0.49)
+        : 252;
   const label = (str, x, y, size, color = fg, align = "center") => title(str, x, y, size, color, align, edge);
   const plate = (x, y, w, h) => box(x, y, w, h, classic ? 15 : 7, panel, edge);
   const narrow = vw < 375;
-  plate(mid - len / 2 - 8, 9, len + 16, small ? 77 : 62);
-  label("Ур. " + a.level, mid - len / 2 + 3, 26, narrow ? 12 : 15, classic ? "#69efff" : "#267278", "left");
-  label(a.xp + " / " + a.next + " XP", mid + len / 2 - 3, 26, narrow ? 11 : 13, fg, "right");
-  if (classic) bar(mid - len / 2, 41, len, small ? 12 : 16, a.xp / a.next, "#21dfff");
+  plate(mid - len / 2 - 8, top, len + 16, phone ? 68 : small ? 77 : 62);
+  label(
+    "Ур. " + a.level,
+    mid - len / 2 + 3,
+    top + 17,
+    phone ? 17 : narrow ? 12 : 15,
+    classic ? "#69efff" : "#267278",
+    "left",
+  );
+  label(
+    a.xp + " / " + a.next + " XP",
+    mid + len / 2 - 3,
+    top + 17,
+    phone ? 15 : narrow ? 11 : 13,
+    fg,
+    "right",
+  );
+  if (classic) bar(mid - len / 2, phone ? top + 28 : 41, len, small ? 12 : 16, a.xp / a.next, "#21dfff");
   else {
-    box(mid - len / 2, 43, len, 8, 4, "#c9bfa9");
-    if (a.xp > 0) box(mid - len / 2, 43, (len * a.xp) / a.next, 8, 4, "#368492");
+    box(mid - len / 2, phone ? top + 30 : 43, len, 8, 4, "#c9bfa9");
+    if (a.xp > 0) box(mid - len / 2, phone ? top + 30 : 43, (len * a.xp) / a.next, 8, 4, "#368492");
   }
   const hw = small ? len : 174,
     hx = small ? mid - len / 2 : classic ? 94 : 27,
-    hy = small ? 68 : 38;
+    hy = phone ? top + 53 : small ? 68 : 38;
   if (!small) plate(hx - 10, hy - 19, hw + 20, 38);
   const low = a.hp / a.max <= 0.3;
   bar(
@@ -324,7 +352,7 @@ function hud(m, sticks) {
     Math.max(0, Math.ceil(a.hp)) + " / " + a.max + (a.blood >= 1 ? "  +" + Math.floor(a.blood) : ""),
     hx + hw / 2,
     hy,
-    small ? 12 : 14,
+    phone ? 15 : small ? 12 : 14,
   );
   if (!small) {
     const x = vw - 194,
@@ -351,13 +379,18 @@ function hud(m, sticks) {
       label(v.kills, x + 165, row, 14, col, "right");
     });
   } else {
-    const x = classic ? vw - 40 : 39;
-    plate(x - 29, 14, 58, 40);
-    label("× " + a.kills, x, 34, 14, classic ? "#ffdc57" : ink);
+    const x = phone ? safe.left + railSize() + 31 : classic ? vw - 40 : 39;
+    const y = phone ? top : 14;
+    plate(x - 29, y, 58, 40);
+    label("× " + a.kills, x, y + 20, phone ? 17 : 14, classic ? "#ffdc57" : ink);
   }
-  const scale = small ? Math.max(0.019, Math.min(0.043, (vw * 0.245 - 18) / W)) : 0.071,
-    mx = small ? 9 : 18,
-    my = small ? 89 : vh - (m.choices.length && vw < 1190 ? 280 : 134);
+  const scale = phone
+      ? Math.min(0.055, (railSize() - 16) / W)
+      : small
+        ? Math.max(0.019, Math.min(0.043, (vw * 0.245 - 18) / W))
+        : 0.071,
+    mx = phone ? safe.left + 9 : small ? 9 : 18,
+    my = phone ? top : small ? 89 : vh - (m.choices.length && vw < 1190 ? 280 : 134);
   plate(mx, my, W * scale, H * scale);
   for (let y = 0; y < H; y += 18)
     for (const side of [0, 1])
@@ -400,10 +433,21 @@ function hud(m, sticks) {
   }
   if (touch) {
     for (const [side, stick] of Object.entries(sticks)) {
-      const x = stick ? stick.x : side === "move" ? 82 : vw - 82,
-        y = stick ? stick.y : vh - (m.choices.length && vw <= vh ? 262 : 83);
-      oval(x, y, 51, 51, "#152a493d", "#fffa", 3);
-      oval(x + (stick?.dx || 0) * 42, y + (stick?.dy || 0) * 42, 22, 22, "#fffd", ink, 2);
+      const inset = phone ? railSize() / 2 : 82,
+        radius = phone ? railSize() * 0.414 : 51;
+      const x = stick ? stick.x : side === "move" ? safe.left + inset : vw - safe.right - inset,
+        y = stick ? stick.y : vh - (phone ? safe.bottom + inset : m.choices.length && vw <= vh ? 262 : 83);
+      oval(x, y, radius, radius, "#152a493d", "#fffa", 3);
+      const thumb = phone ? clamp(radius * 0.47, 24, 31) : 22;
+      oval(
+        x + (stick?.dx || 0) * stickRange(),
+        y + (stick?.dy || 0) * stickRange(),
+        thumb,
+        thumb,
+        "#fffd",
+        ink,
+        2,
+      );
     }
   }
 }
@@ -565,8 +609,12 @@ function draw(m, sticks) {
     const timer = Math.max(0, Math.ceil(m.hero.huntTimer));
     title(
       "ОХОТА ДРАКОНОВ  ·  " + timer + " с",
-      vw / 2,
-      vw < 470 ? 159 : 135,
+      phoneLayout() ? safe.left + 105 : vw / 2,
+      phoneLayout()
+        ? Math.max(8, safe.top) + Math.min(0.055, (railSize() - 16) / W) * H + 15
+        : vw < 470
+          ? 159
+          : 135,
       14,
       timer < 3 ? "#ff7258" : "#ffd170",
     );
@@ -574,14 +622,22 @@ function draw(m, sticks) {
   if (m.combo >= 2) {
     c.save();
     c.globalAlpha = Math.min(1, m.comboTime * 3);
+    const cx = phoneLayout() ? vw - safe.right - 100 : vw / 2;
     title(
       "СЕРИЯ ×" + m.combo + "  +" + m.comboBonus + "%",
-      vw / 2,
-      vw < 865 ? 104 : 96,
-      (vw < 470 ? 12 : vw < 865 ? 15 : 19) + m.pulse * (vw < 470 ? 12 : 36),
+      cx,
+      phoneLayout() ? Math.max(8, safe.top) + 74 : vw < 865 ? 104 : 96,
+      phoneLayout() ? 14 : (vw < 470 ? 12 : vw < 865 ? 15 : 19) + m.pulse * (vw < 470 ? 12 : 36),
       "#ffe24b",
     );
-    bar(vw / 2 - 53, vw < 865 ? 117 : 112, 106, 8, m.comboTime / 1.65, "#ffb32e");
+    bar(
+      cx - 53,
+      phoneLayout() ? Math.max(8, safe.top) + 85 : vw < 865 ? 117 : 112,
+      106,
+      8,
+      m.comboTime / 1.65,
+      "#ffb32e",
+    );
     c.restore();
   }
   if (pointer && !sticks.aim && m.pulse > 0) {

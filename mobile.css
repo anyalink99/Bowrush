@@ -1,0 +1,416 @@
+.identity {
+  display: contents;
+}
+#rotateNotice {
+  padding: 18px;
+  max-width: 100vw;
+  text-align: center;
+  background: transparent;
+  color: #303838;
+  border: 0;
+  outline: 0;
+}
+#rotateNotice::backdrop {
+  background:
+    linear-gradient(#d7cfbb 1px, transparent 1px), linear-gradient(90deg, #d7cfbb 1px, transparent 1px),
+    #e6dfce;
+  background-size: 46px 46px;
+}
+#rotateNotice span {
+  display: block;
+  font: 42px/1 Russo;
+  transform: skewX(-7deg);
+  letter-spacing: -0.035em;
+}
+#rotateNotice svg {
+  display: block;
+  width: 156px;
+  height: 117px;
+  margin: 32px auto 16px;
+}
+#rotateNotice h2 {
+  margin: 0;
+  font: 25px Russo;
+  text-transform: none;
+}
+#rotateNotice p {
+  font: 18px/1.3 Nunito;
+  margin: 10px auto;
+  max-width: 250px;
+}
+#rotateStatus {
+  color: #28747b;
+  font: 16px Russo;
+}
+
+@media (pointer: coarse) and (hover: none) and (orientation: landscape) {
+  :root {
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-top: env(safe-area-inset-top, 0px);
+    --rail: clamp(112px, 16vw, 158px);
+    --tray-bottom: max(10px, var(--safe-bottom));
+    --menu-width: min(82vw, 780px, 100vw - var(--safe-left) - var(--safe-right) - 32px);
+    --tool: clamp(44px, 12vh, 56px);
+    -webkit-text-size-adjust: 100%;
+  }
+  #menu {
+    height: 100dvh;
+    overflow-y: auto;
+    touch-action: pan-y;
+  }
+  #menu :is(#record, .tools) {
+    top: max(8px, var(--safe-top));
+    z-index: 1;
+    gap: 8px;
+  }
+  @media (max-height: 270px) {
+    #menu:has(#nickname:focus) #start {
+      top: 8px;
+      margin-top: 0;
+    }
+    #menu:has(#nickname:focus) :is(.tools, #record, #theme) {
+      visibility: hidden;
+    }
+  }
+  #menu #record {
+    left: calc(12px + var(--safe-left));
+    font-size: 16px;
+    height: var(--tool);
+    margin-top: 0;
+  }
+  .tools {
+    right: calc(12px + var(--safe-right));
+  }
+  .tools .round,
+  #panel #dismiss,
+  #hud #pause {
+    width: var(--tool);
+    height: var(--tool);
+    font-size: 25px;
+  }
+  #start {
+    position: absolute;
+    inset: max(58px, var(--safe-top) + var(--tool) + 10px) var(--safe-right) max(10px, var(--safe-bottom))
+      var(--safe-left);
+    transform: none;
+    margin: auto;
+    width: var(--menu-width);
+    min-height: 218px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 6%;
+    row-gap: clamp(8px, 2.7vh, 15px);
+    grid-template-rows: auto auto auto auto;
+    align-content: center;
+    justify-items: center;
+    font-size: 16px;
+    touch-action: pan-y;
+  }
+  #start .identity {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1 / 5;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    padding-bottom: calc(var(--tool) + 20px);
+    font-size: clamp(34px, 6.35vw, 62px);
+  }
+  #start #logo {
+    position: static;
+    margin: 0;
+    width: min(55%, 32vh);
+    max-height: 34vh;
+  }
+  #start .wordmark {
+    font-size: 1em;
+    margin-top: -0.07em;
+  }
+  :root[data-classic] #start #logo {
+    width: 100%;
+    max-height: 41vh;
+  }
+  #start > :not(.identity) {
+    grid-column: 2;
+    width: min(100%, 318px);
+    margin: 0;
+  }
+  #start .name {
+    height: clamp(44px, 12.5vh, 56px);
+    font-size: 16px;
+  }
+  #start .name input {
+    font-size: 18px;
+    min-width: 0;
+  }
+  #start .name svg {
+    width: 20px;
+    height: 20px;
+  }
+  #start .gold {
+    height: clamp(52px, 15vh, 70px);
+    font-size: clamp(23px, 6.6vh, 32px);
+  }
+  #start .modes {
+    display: flex;
+    align-items: stretch;
+    background: #fffaf0;
+    border-radius: 12px;
+    font: 16px Russo;
+    padding: 3px;
+    gap: 4px;
+    color: var(--ink);
+  }
+  #start .modes span,
+  #start .modes button:before {
+    display: none;
+  }
+  #start .modes button {
+    flex: 1;
+    padding: 6px;
+    min-height: 40px;
+    border-radius: 9px;
+  }
+  #start .modes [aria-pressed="true"] {
+    background: #28747b;
+    color: white;
+  }
+  :root[data-classic] #start .modes {
+    background: #122d50ed;
+    color: #fff;
+  }
+  :root[data-classic] #start .modes [aria-pressed="true"] {
+    background: #ffca42;
+    color: #172f51;
+  }
+  #menu #theme {
+    left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2 - var(--menu-width) * 0.265);
+    right: auto;
+    bottom: max(14px, var(--safe-bottom));
+    transform: translateX(-50%);
+    white-space: nowrap;
+    padding: 6px 12px;
+    font-size: clamp(13px, 1.9vw, 16px);
+    min-height: 44px;
+  }
+  #start #friends {
+    min-height: 44px;
+    font: 16px Russo;
+    padding: 8px;
+  }
+  #shade {
+    padding: max(8px, var(--safe-top)) calc(var(--safe-right) + 10px) max(14px, var(--safe-bottom))
+      calc(var(--safe-left) + 10px);
+  }
+  #panel {
+    font-size: 16px;
+    padding: 14px 18px 20px;
+  }
+  #panel :is(.gold, .blue, #pauseTheme, #copyRoom, #friendCode, #mute, #volume) {
+    min-height: 44px;
+  }
+  #panel h1 {
+    font-size: 22px;
+    margin: 4px 44px 14px;
+    text-align: center;
+  }
+  #panel #dismiss {
+    top: 7px;
+    right: 9px;
+  }
+  #panel.pause {
+    width: min(96vw, 800px);
+  }
+  #panel.pause #content {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    gap: 6px 18px;
+    align-items: start;
+  }
+  #panel.pause #content > * {
+    min-width: 0;
+  }
+  #panel.pause .runSettings {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  #panel.pause details {
+    grid-column: 1 / -1;
+    margin: 4px 0;
+  }
+  #panel.pause #pauseTheme {
+    margin-top: 0;
+    width: 100%;
+    font-size: 15px;
+  }
+  #panel.pause .actions button {
+    margin-top: 5px;
+    font-size: clamp(14px, 2vw, 18px);
+  }
+  #panel.pause .volume {
+    margin-top: 4px;
+  }
+  #panel.pause #mute {
+    min-width: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+  #panel .recipes .line {
+    font-size: 14px;
+  }
+  #panel.pause .line {
+    gap: 6px;
+  }
+  #panel.pause .line b {
+    text-align: right;
+  }
+  #panel .runSettings .volume {
+    gap: 6px;
+  }
+  #panel .runSettings #volume {
+    width: auto;
+    flex: 1;
+  }
+  #panel #copyRoom {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  #panel input {
+    font-size: 16px;
+  }
+  #hud #pause {
+    left: auto;
+    right: calc(10px + var(--safe-right));
+    top: max(8px, var(--safe-top));
+  }
+  #hud #networkBadge {
+    left: auto;
+    top: max(8px, var(--safe-top));
+    right: calc(20px + var(--tool) + var(--safe-right));
+    max-width: min(22vw, 176px);
+    font-size: 13px;
+    padding: 6px 9px;
+    line-height: 1.12;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  #networkBadge[data-quality]:after {
+    font-size: 12px;
+  }
+  #hud #dash,
+  #hud:has(#tray:not([hidden])) #dash {
+    right: calc(var(--safe-right) + var(--rail) * 0.5 - 32px);
+    bottom: calc(var(--safe-bottom) + var(--rail) + 8px);
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+  }
+  #hud #dash svg {
+    width: 61%;
+    height: 61%;
+  }
+  #hud #tray {
+    left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
+    bottom: var(--tray-bottom);
+    width: min(800px, 100vw - var(--rail) * 2 - var(--safe-left) - var(--safe-right));
+  }
+  #tray .draft {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  @media (max-height: 460px), (max-width: 720px) {
+    #tray .draft {
+      position: absolute;
+      flex-direction: column;
+      width: calc(var(--rail) - 14px);
+      right: calc(100% + 7px);
+      bottom: calc(var(--rail) + var(--safe-bottom) + 6px - var(--tray-bottom));
+      margin: 0;
+      gap: 4px;
+    }
+    #hud #tray .draft > #badge {
+      font-size: 12px !important;
+      min-height: 24px;
+      padding: 5px 3px;
+    }
+    #hud #tray .draft > #reroll {
+      font-size: 13px !important;
+      min-height: 44px;
+      width: 100%;
+      padding: 4px;
+    }
+  }
+  #tray .draft > :is(#badge, #reroll) {
+    font: clamp(12px, 1.8vw, 15px)/1.08 Russo !important;
+    padding: 6px 10px;
+    min-height: 40px;
+    align-content: center;
+    text-align: center;
+    border-radius: 9px;
+  }
+  #tray #choices {
+    gap: 6px;
+  }
+  #choices .pick {
+    display: flex;
+    align-items: flex-start;
+    text-align: left;
+    min-height: 82px;
+    max-height: 40dvh;
+    overflow-y: auto;
+    touch-action: pan-y;
+    font: clamp(13px, 1.8vw, 16px)/1.1 Nunito;
+    padding: 7px 8px 9px;
+    overflow-wrap: anywhere;
+  }
+  #choices .pick :is(kbd, svg) {
+    display: none;
+  }
+  #choices .pick span {
+    margin-block: auto;
+  }
+  #choices .pick * {
+    touch-action: pan-y;
+  }
+  #choices .pick strong {
+    margin: 2px 0 3px;
+    font: clamp(14px, 1.95vw, 18px)/1.06 Russo;
+  }
+  #choices .pick small {
+    font: clamp(11px, 1.4vw, 13px)/1.05 Russo;
+    letter-spacing: 0;
+  }
+  #tray:has(#removals:not([hidden])) #choices {
+    display: none;
+  }
+  #removals {
+    padding: 8px;
+    margin-bottom: 0;
+  }
+  #removalList {
+    max-height: 35dvh;
+  }
+  #removalList button,
+  #closeRemovals {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}
+@media (pointer: coarse) and (hover: none) and (orientation: landscape) and (max-width: 720px) {
+  #hud #networkBadge {
+    font-size: 12px;
+    max-width: 19vw;
+    padding: 5px;
+  }
+  #networkBadge[data-quality]:after {
+    font-size: 11px;
+  }
+  #choices .pick {
+    padding: 5px 5px 8px;
+  }
+  #tray #choices {
+    gap: 4px;
+  }
+}

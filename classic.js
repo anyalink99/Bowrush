@@ -277,7 +277,7 @@ const classicArt = (() => {
       archerName(a),
       0,
       hero ? -81 : -60,
-      Math.max(10, 16 / bodyScale(a)),
+      nameSize(a),
       hero ? "#ffed86" : a.id ? "white" : "#a1faff",
     );
     const y = hero ? -73 : -52;

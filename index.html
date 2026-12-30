@@ -8,17 +8,42 @@
     />
     <meta name="theme-color" content="#e6dfce" />
     <title>Bowrush — Арена лучников</title>
+    <meta
+      name="description"
+      content="Арена на 14 лучников в браузере. Играй с друзьями или соло, охоться на драконов и комбинируй способности."
+    />
+    <link rel="canonical" href="https://niocreations.ru/Bowrush/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:site_name" content="Bowrush" />
+    <meta property="og:title" content="Bowrush — Арена лучников" />
+    <meta
+      property="og:description"
+      content="Арена на 14 лучников в браузере. Играй с друзьями или соло, охоться на драконов и комбинируй способности."
+    />
+    <meta property="og:url" content="https://niocreations.ru/Bowrush/" />
+    <meta property="og:image" content="https://niocreations.ru/Bowrush/assets/bowrush-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Два лучника на арене Bowrush и кнопка «Играть»" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Bowrush — Арена лучников" />
+    <meta name="twitter:description" content="Сражайся с друзьями и драконами на арене для 14 лучников." />
+    <meta name="twitter:image" content="https://niocreations.ru/Bowrush/assets/bowrush-preview.png" />
+    <meta name="twitter:image:alt" content="Два лучника на арене Bowrush и кнопка «Играть»" />
     <link rel="icon" href="assets/archer.svg" />
     <link id="sandStyle" rel="stylesheet" href="style.css?v=3" />
     <link id="classicStyle" rel="stylesheet" media="not all" href="classic.css?v=3" />
     <link rel="stylesheet" href="themes.css?v=7" />
+    <link rel="stylesheet" href="mobile.css?v=1" />
     <script defer src="assets/effects.js?v=6"></script>
     <script defer src="arena.js?v=8"></script>
-    <script defer src="art.js?v=7"></script>
+    <script defer src="art.js?v=8"></script>
     <script defer src="progress.js?v=6"></script>
-    <script defer src="classic.js?v=7"></script>
+    <script defer src="classic.js?v=8"></script>
     <script defer src="network.js?v=7"></script>
-    <script defer src="game.js?v=7"></script>
+    <script defer src="game.js?v=8"></script>
   </head>
   <body>
     <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
@@ -91,8 +116,10 @@
         </button>
       </div>
       <form id="start">
-        <img id="logo" src="assets/archer.svg" alt="" draggable="false" />
-        <strong class="wordmark">BOWRUSH</strong>
+        <div class="identity">
+          <img id="logo" src="assets/archer.svg" alt="" draggable="false" />
+          <strong class="wordmark">BOWRUSH</strong>
+        </div>
         <label class="name">
           <svg><use href="#person" /></svg>
           <input
@@ -148,5 +175,19 @@
         <div id="content"></div>
       </section>
     </div>
+    <dialog id="rotateNotice" aria-labelledby="turnTitle">
+      <div>
+        <span>BOWRUSH</span>
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <rect x="17" y="29" width="126" height="70" rx="13" fill="#fffaf0" stroke-width="6" />
+          <path d="M130 58v12" stroke-width="5" />
+          <image href="assets/archer.svg" x="37" y="36" width="74" height="57" />
+          <path d="M37 14Q80 -8 119 15l-5 -12m5 12l-15 2" stroke="#28747b" stroke-width="5" />
+        </svg>
+        <h2 id="turnTitle">Поверни телефон</h2>
+        <p>Для игры нужен горизонтальный экран</p>
+        <b id="rotateStatus"></b>
+      </div>
+    </dialog>
   </body>
 </html>
