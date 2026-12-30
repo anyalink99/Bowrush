@@ -454,6 +454,7 @@ const rarityByIndex = [
 for (const [i, u] of upgrades.entries()) u.tier = rarityByIndex[i];
 tiers.push({ name: "Мифическая", color: "#94424f", weight: 0.65 });
 const disruptive = new Set([
+  "Алчность",
   "Орбита",
   "Бумеранг",
   "Наведение",
@@ -470,7 +471,8 @@ const disruptive = new Set([
 ]);
 const rankOf = (a, name) => a.skills[name] || 0;
 const mastery = (a, key) => (a[key] ? 1 + 0.25 * Math.log2(a[key]) : 0);
-const healthFactor = (a) => (a.glass ? 0.4 : 1) * (a.colossus ? 3 : 1) * (1 + 0.22 * (a.giant || 0));
+const healthFactor = (a) =>
+  (a.greed ? 0.8 : 1) * (a.glass ? 0.4 : 1) * (a.colossus ? 3 : 1) * (1 + 0.22 * (a.giant || 0));
 function resizeHealth(a, factor) {
   const hp = a.hp / a.max;
   a.max = Math.round(a.max * factor);
@@ -554,6 +556,11 @@ addCard("Боевая аптечка", "Сердца дополнительно 
 addCard("Уклонение", "Рывок уничтожает стрелы рядом", 3, "purge", 9, Infinity);
 addCard("Ответный огонь", "Получив удар, выпусти 6 стрел раз в 4 с", 3, "retaliate", 16, Infinity);
 addCard("Алхимия", "При полном HP сердце даёт 3 XP. Сначала пополняет щит", 1, "alchemy", 6);
+addCard("Магнит", "Притягивай добычу издалека. Радиус растёт с каждым рангом", 0, "magnet", 23, Infinity);
+addCard("Карманник", "12% при попадании выбить до 7 XP из наследства. Раз в 3 с", 2, "pocket", 17);
+addCard("Старатель", "Три кристалла подряд дают +18% скорости на 2 с", 1, "miner", 9);
+addCard("Охотник за головами", "За цель с наградой восстанови 18% HP и рывок", 2, "hunter", 6);
+addCard("Алчность", "+25% XP кроме наследства, −20% максимума HP", 4, "greed", 21, 1, myth);
 const evolutionCards = upgrades.filter((u) => u.evolution);
 const botPlans = evolutionCards.filter((u) => u.needs.length >= 2);
 const exileKeys = {
@@ -615,21 +622,47 @@ function rollUpgrade(pool, a) {
 function bodyScale(a) {
   return (a.giant || 0) * 0.13 + (a.id ? 1.46 : 1.24) + Math.min(0.62, Math.max(0, a.level - 1) * 0.056);
 }
-const names = [
-  "Raven",
-  "Искра",
-  "Kaito",
-  "Буря",
-  "Лис",
-  "Falcon",
-  "Гроза",
-  "Echo",
-  "Руна",
-  "Finn",
-  "Вихрь",
-  "Тень",
-  "Astra",
+// A fixed-size appearance code keeps cosmetic data out of the combat stats.
+const outfits = [
+  ["Бродяга", "00010000001", "39818a", "a64f38", "ffda81"],
+  ["Самурай", "51122111121", "a53e39", "47333b", "ffbd56"],
+  ["Некромант", "63243222231", "58406c", "342d47", "d1a1ff"],
+  ["Пустынный охотник", "72010101311", "b07a4a", "3a6968", "ffcf62"],
+  ["Рыцарь", "10102012201", "708895", "973f3c", "ffe2a4"],
+  ["Ворон", "81233122321", "404052", "282835", "90dbe0"],
+  ["Лесной дух", "94253103231", "527456", "794f36", "beef88"],
+  ["Призрак", "a3333022221", "71acac", "436583", "d0ffff"],
+  ["Кот", "b4060103101", "c97748", "f4bf79", "fef3ce"],
+  ["Демон", "c1173211111", "853843", "452b3e", "ff8440"],
 ];
+const outfitCode = ([, parts, ...colors]) => parts + colors.join("");
+const validLook = (code) =>
+  typeof code === "string" && /^[0-9a-c][0-4][0-3][0-7][0-3][0-2]{2}[0-3]{3}[01][0-9a-f]{18}$/.test(code)
+    ? code
+    : outfitCode(outfits[0]);
+const effectColor = (a, index, base) =>
+  [base, "#ff9b48", "#7ce1eb", "#" + a.look?.slice(23)][a.look?.[index]] || base;
+const handles =
+  "sanya котик MaxPro ninja 404 булочка R1ko xXDarkXx EZ kirill Мишка alex топ1 кто_я Kira Toxic NoName player Чипсик pro100Den Fox дед zxc 777 Limon ツ барсик Shadow M4X Бэтмен лол Vova SK1LL Mocha lucky naomi Артём лёха 0_o стрелок 1hp neo xd боб Ross qwerty おに spoony Neko дым тостер void укус Пельмень Casper KILLER 2fast ежик fire Rat King [GG]Max 🐾 Alexey CatBoy".split(
+    " ",
+  );
+function botName(list) {
+  const used = new Set(list.map((a) => a.name.toLowerCase()));
+  const base = pick(handles.filter((n) => !used.has(n.toLowerCase())));
+  const candidate = pick([
+    base,
+    base,
+    base,
+    base.toLowerCase(),
+    base + Math.floor(rand(1, 100)),
+    "_" + base + "_",
+  ]);
+  return used.has(candidate.toLowerCase()) ? base : candidate;
+}
+const inheritance = (a) => Math.max(0, Math.floor((a.lifeXP * 7) / 10) - a.stolen);
+function runStats() {
+  return { damage: 0, taken: 0, peak: 0, shots: 0, hits: 0, seconds: 0, prize: 0, victim: "" };
+}
 const colors = [
   "#fc263d",
   "#3287fa",
@@ -711,7 +744,9 @@ const levelReward = (gap) => clamp(1 + gap * (gap < 0 ? 0.05 : 0.1), 0.5, 3);
 const hoardLimit = 28;
 const nextLevelXP = (level) => {
   const n = level - 1;
-  return Math.round(16 + 6 * Math.sqrt(n) + Math.min(16, n) + Math.min(78, Math.max(0, n - 4) * 1.8));
+  return Math.round(
+    16 + Math.min(n * 3, 7) + 6 * Math.sqrt(n) + Math.min(16, n) + Math.min(78, Math.max(0, n - 4) * 1.8),
+  );
 };
 const treasureSites = [
   { x: 1120, y: 552 },
@@ -730,6 +765,9 @@ class Match {
     this.list = [];
     this.drops = [];
     this.nextTreasure = 48;
+    this.nextRush = 150;
+    this.rushEnd = 0;
+    this.nextPulse = 0;
     this.shots = [];
     this.fx = [];
     this.network = false;
@@ -743,7 +781,7 @@ class Match {
     this.combo = this.bestCombo = this.comboTime = this.shake = 0;
     this.pulse = 0;
     this.over = false;
-    for (let i = 1; i <= names.length; i++) this.spawn(i, names[i - 1]);
+    for (let i = 1; i < CAPACITY; i++) this.spawn(i, botName(this.list));
     nests.forEach((nest, i) => {
       const d = this.spawn(CAPACITY + i, ["Уголь", "Магма", "Рокот"][i]);
       Object.assign(d, nest, {
@@ -805,6 +843,7 @@ class Match {
       healBudget: 18,
       wardTime: 0,
       name,
+      look: outfitCode(id ? pick(outfits) : outfits[0]),
       color: colors[id],
       ...(id ? this.place(220) : { x: W / 2, y: H / 2 }),
       max: id ? 170 : 155,
@@ -812,6 +851,15 @@ class Match {
       kills: 0,
       lifeKills: 0,
       lifeXP: 0,
+      reserve: 0,
+      absorbCarry: 0,
+      stolen: 0,
+      xpCarry: 0,
+      run: runStats(),
+      haul: 0,
+      haulUntil: 0,
+      streak: 0,
+      sprintUntil: 0,
       grade: 0,
       recentKills: [],
       damageLog: [],
@@ -883,7 +931,8 @@ class Match {
   }
   replaceSlot(slot, human, name) {
     const old = this.list[slot];
-    const a = this.spawn(human ? 0 : slot || 1, name || names[slot - 1] || "Raven");
+    this.clearCarrier(slot);
+    const a = this.spawn(human ? 0 : slot || 1, name || botName(this.list));
     this.list.pop();
     let p = this.place(205);
     // Bring a new opponent within sight when a safe open approach exists.
@@ -975,13 +1024,13 @@ class Match {
     if (lava(p.x, p.y)) return;
     if (this.drops.length >= 210) {
       // Prefer replacing ordinary ambient crystals. Never evict treasure for filler.
-      const i = this.drops.findIndex((d) => d.type === "gem" && !(d.value > 1) && !d.flight);
+      const i = this.drops.findIndex((d) => d.type === "gem" && !(d.value > 1) && !d.flight && !d.legacy);
       if (i >= 0) this.drops.splice(i, 1);
       else if (value === 1 && !motion.flight) return;
     }
     this.drops.push({ x: p.x, y: p.y, type, value, phase: rand(0, TAU), ...motion });
   }
-  scatter(p, amount, site = false) {
+  scatter(p, amount, site = false, legacy = false, trace = null) {
     // Find a nearby bank for lava deaths or a free edge after a dash.
     let origin = p;
     for (let r = 16; !lootFloor(origin) && r <= 192; r += 16) {
@@ -997,7 +1046,13 @@ class Match {
       }
     }
     const values = [];
-    for (const v of [15, 7, 3, 1])
+    // Group exceptionally large drops into stacks of cores.
+    if (amount >= 3600) {
+      const stack = Math.floor(amount / 3600) * 300;
+      for (let i = 0; i < 12; i++) values.push(stack);
+      amount -= stack * 12;
+    }
+    for (const v of [300, 150, 75, 35, 15, 7, 3, 1])
       while (amount >= v) {
         values.push(v);
         amount -= v;
@@ -1011,6 +1066,8 @@ class Match {
         dy: Math.sin(dir) * speed,
         flight: 0.72,
         site,
+        legacy,
+        trace,
       });
     });
   }
@@ -1034,6 +1091,17 @@ class Match {
     }
   }
   treasure(dt) {
+    if (this.time >= this.nextRush) {
+      this.rushEnd = this.time + 20;
+      this.nextPulse = this.time;
+      this.nextRush = this.time + rand(210, 280);
+    }
+    if (this.time < this.rushEnd && this.time >= this.nextPulse) {
+      this.nextPulse = this.time + 4;
+      const center = { x: W / 2, y: H / 2 };
+      this.scatter(center, this.threat >= 20 ? 15 : 7, true);
+      this.ring(center, 115, "#ffca44");
+    }
     if (this.time >= this.nextTreasure) {
       const site = pick(treasureSites.filter((p) => p.x !== this.lastSite?.x || p.y !== this.lastSite?.y));
       this.lastSite = site;
@@ -1080,10 +1148,55 @@ class Match {
       }
     return clamp((total / (count || 1) - a.level - 4) / 32, 0, 0.5);
   }
+  clearCarrier(slot) {
+    for (const a of this.list) {
+      const mark = a.grave;
+      if (!mark) continue;
+      delete mark.totals[slot];
+      if (mark.carrier === slot) {
+        mark.expiry = 0;
+        mark.largest = 0;
+        mark.carrier = null;
+      }
+    }
+  }
+  collect(a, d) {
+    let gain = d.value || 1;
+    if (d.legacy) {
+      // Credit the whole amount once, including XP still waiting to level up.
+      a.lifeXP += gain;
+      a.reserve += gain;
+      const mark = this.list[d.trace?.slot]?.grave;
+      if (mark && mark.id === d.trace.id && mark.until > this.time) {
+        const collected = (mark.totals[a.slot] || 0) + gain;
+        mark.totals[a.slot] = collected;
+        if (
+          a.slot !== d.trace.slot &&
+          collected >= Math.max(3, mark.amount * 0.25) &&
+          collected >= mark.largest
+        ) {
+          Object.assign(mark, { largest: collected, carrier: a.slot, expiry: this.time + 16 });
+        }
+      }
+    } else gain = this.earn(a, gain);
+    const chain = a.haulUntil > this.time;
+    a.haul = gain + (chain ? a.haul : 0);
+    a.streak = 1 + (chain ? a.streak : 0);
+    a.haulUntil = this.time + 1.1;
+    if (a.miner && a.streak >= 3) a.sprintUntil = this.time + 2;
+  }
+  absorb(a, dt) {
+    if (!a.reserve) return;
+    const available = a.absorbCarry + dt * Math.min(8, a.next / 15);
+    const paid = Math.min(a.reserve, Math.floor(available));
+    a.reserve -= paid;
+    a.xp += paid;
+    a.absorbCarry = a.reserve ? available - paid : 0;
+  }
   earn(a, n, bonus = this.catchUp(a)) {
     if (a.hp <= 0 || a.dragon || a === neutral) return 0;
     // Carry fractional catch-up between pickups, even for one-point crystals.
-    const extra = (a.xpCarry || 0) + n * bonus;
+    const extra = (a.xpCarry || 0) + n * (bonus + (a.greed ? 0.25 : 0));
     const gain = n + Math.floor(extra);
     a.xpCarry = extra - Math.floor(extra);
     a.xp += gain;
@@ -1145,19 +1258,20 @@ class Match {
       target.hoard = 0;
     } else {
       const gap = active ? target.level - by.level : 0;
-      const base = 5 + Math.min(6, (target.level - 1) * 0.105) + (!target.id ? 3 : 0);
-      const legacy = Math.min(5, target.lifeKills * 0.18 + target.lifeXP / 160);
+      const base = 3 + Math.min(4, (target.level - 1) * 0.065) + (!target.id ? 2 : 0);
       const multiplier = levelReward(gap) * classReward[target.grade] * (1 + bounty(target.lifeKills));
-      const bonus = active ? this.catchUp(by) : 0;
       const chain = active ? multiBonus(by.multi) : 0;
-      const raw = (base + legacy) * multiplier * (1 + chain) * (1 + bonus * (1 + clamp(gap / 20, 0, 1)));
-      // Evaluate all stacked bonuses together. Revenge doubles the capped award exactly once.
-      const budget = Math.min(
-        Math.floor((active ? by.next : nextLevelXP(target.level)) * 0.85),
-        Math.round(raw),
-      );
-      payout = active ? Math.round(budget * 0.6) : 0;
-      loot = budget - payout;
+      payout = active
+        ? Math.min(
+            Math.floor(by.next * 0.4),
+            Math.max(1, Math.round(base * multiplier * (1 + chain) * (1 + this.catchUp(by)))),
+          )
+        : 0;
+      loot = inheritance(target);
+      if (active && by.hunter && bounty(target.lifeKills)) {
+        this.heal(by, by.max * 0.18);
+        by.dashWait = 0;
+      }
       if (revenge) {
         by.revenge = null;
         payout *= 2;
@@ -1174,8 +1288,22 @@ class Match {
           by.slot,
         );
     }
-    loot -= this.assists(target, by, Math.round(loot * 0.75));
-    this.scatter(target, loot);
+    if (active && by.run.prize < payout + loot)
+      Object.assign(by.run, { prize: payout + loot, victim: target.name });
+    if (target.dragon) {
+      loot -= this.assists(target, by, Math.round(loot * 0.75));
+      this.scatter(target, loot);
+    } else {
+      this.assists(target, by, Math.round(payout * 0.5));
+      const trace = !target.id && loot ? { slot: target.slot, id: this.time } : null;
+      target.grave = trace
+        ? { ...trace, x: target.x, y: target.y, until: this.time + 45, amount: loot, totals: {}, largest: 0 }
+        : null;
+      target.lastRun = { ...target.run, earned: target.lifeXP, lost: loot };
+      this.scatter(target, loot, false, true, trace);
+      if (loot >= 35) this.ring(target, 110, "#ffcd57");
+    }
+    this.clearCarrier(target.slot);
     if (Math.random() < 0.22 && lootFloor(target)) this.drop(target, "heart");
     target.damageLog = [];
     for (const a of this.list) a.damageLog = a.damageLog.filter((h) => h.slot !== target.slot);
@@ -1278,7 +1406,7 @@ class Match {
     by.bestCombo = Math.max(by.bestCombo, by.combo);
     by.shake = Math.max(by.shake, big ? 5 : secondary ? 1.4 : 2.7);
     by.pulse = 0.115;
-    const color = critical ? "#ffcd26" : secondary ? "#83ffff" : "#fff7c0";
+    const color = critical ? "#ffcd26" : secondary ? "#83ffff" : effectColor(by, 8, "#fff7c0");
     this.ring(target, big ? 56 : 36, color, { dir, big });
     this.cue(by, critical ? "crit" : "hit", by.combo);
     this.sparks(target, dir, big, color);
@@ -1368,6 +1496,27 @@ class Match {
       if (n <= 0) return;
     }
     const dealt = Math.min(n, target.hp);
+    target.run.taken += dealt;
+    if (by.run && by.hp > 0) {
+      by.run.damage += dealt;
+      by.run.peak = Math.max(by.run.peak, dealt);
+      if (
+        direct &&
+        !secondary &&
+        by.pocket &&
+        !target.dragon &&
+        target.hp > n &&
+        !(by.pocketAt > this.time) &&
+        Math.random() < 0.12
+      ) {
+        const take = Math.min(7, inheritance(target));
+        if (take) {
+          by.pocketAt = this.time + 3;
+          target.stolen += take;
+          this.scatter(target, take, false, true);
+        }
+      }
+    }
     target.trail = Math.max(target.trail, target.hp);
     this.recordDamage(target, by, dealt);
     target.hp -= n;
@@ -1399,7 +1548,7 @@ class Match {
         this.heal(by, amount);
         by.healBudget -= amount;
       }
-      this.burst(target, by.frost ? "#a8feff" : "#fff7c0", 7);
+      this.burst(target, effectColor(by, 8, by.frost ? "#a8feff" : "#fff7c0"), 7);
       if (!by.id) this.impact(target, by, n, dir, critical, secondary);
       if (!target.id) {
         this.cue(target, "hurt");
@@ -1441,7 +1590,9 @@ class Match {
             this.launch(by, target, angle(target, next) + offset, 0.75, true);
       }
     }
-    this.burst(target, target.color, 24);
+    this.burst(target, target.dragon ? target.color : effectColor(target, 9, target.color), 24);
+    if (!target.dragon && Number(target.look?.[9]))
+      this.ring(target, 64, effectColor(target, 9, target.color));
     if (target.dragon) {
       by.dragons++;
 
@@ -1464,6 +1615,7 @@ class Match {
     }
   }
   launch(owner, origin, dir, power = 1, secondary = false, orbitalNova = false) {
+    if (!secondary && !owner.dragon) owner.run.shots++;
     const speed = (owner.id ? 430 : 715) * owner.velocity;
     const orbit = owner.orbit && (!secondary || orbitalNova);
     const spin = orbit
@@ -1887,7 +2039,7 @@ class Match {
           if (s.bounces-- <= 0) {
             if (s.hole) this.zone(s.owner, s, "void", 155, 1.35);
             s.ttl = 0;
-            this.burst(s, "#f8e6ab", 3);
+            this.burst(s, b ? "#bb9664" : "#f8e6ab", b ? 5 : 3);
             continue;
           }
           if (b ? s.x <= b.x - 3 || s.x >= b.x + b.w + 3 : x < 0 || x > W) s.dx *= -1;
@@ -1964,6 +2116,10 @@ class Match {
             }
           }
           this.hit(a, s.owner, s.owner.damage * s.power * boost, true, Math.atan2(s.dy, s.dx), s.secondary);
+          if (!s.secondary && !s.landed && !o.dragon && o.hp > 0) {
+            s.landed = true;
+            o.run.hits++;
+          }
           this.proc(s, a);
         }
         if (s.spin) continue;
@@ -2054,10 +2210,23 @@ class Match {
         if (a.id && a.hp > 0) {
           // After the last high-level player leaves, retire over-levelled builds.
           if (!a.dragon && a.level > this.threat + 4) {
-            const { x, y, kills, deaths, slot, name, lifeKills, lifeXP } = a;
+            const { x, y, kills, deaths, slot, name, lifeKills, lifeXP, stolen, reserve, look, run } = a;
             const fraction = a.hp / a.max;
             a = this.replaceSlot(slot, false, name);
-            Object.assign(a, { x, y, kills, deaths, lifeKills, lifeXP, hp: a.max * fraction, immune: 0 });
+            Object.assign(a, {
+              x,
+              y,
+              kills,
+              deaths,
+              lifeKills,
+              lifeXP,
+              stolen,
+              reserve,
+              look,
+              run,
+              hp: a.max * fraction,
+              immune: 0,
+            });
           }
           this.scaleOpponent(a);
         }
@@ -2193,10 +2362,15 @@ class Match {
         if (!(d.value >= 3)) continue;
         const distance = dist(a, d);
         const score = (d.value + (d.site ? 7 : 0)) / (distance + 80);
-        if (score > priority && distance < (d.site ? 840 : 510) && clearShot(a, d)) {
+        if (score > priority && distance < (d.site ? 1000 : d.legacy ? 720 : 510) && clearShot(a, d)) {
           a.prize = d;
           priority = score;
         }
+      }
+      // Keep contesting the central cache in between waves, even when a crystal is taken immediately.
+      if (!a.prize && this.rushEnd > this.time && (a.id % 3 !== 0 || !a.enemy)) {
+        const center = { x: W / 2, y: H / 2 };
+        if (dist(a, center) > 95 && clearShot(a, center)) a.prize = center;
       }
       if (!a.enemy) {
         if (!a.goal || dist(a, a.goal) < 20 || a.until < this.time || a.blocked) {
@@ -2336,7 +2510,12 @@ class Match {
       }
       if (!predict && input.fire && a.delay <= 0) this.shoot(a);
     }
-    const speed = a.speed * (a.slow > 0 ? 0.56 : 1) * (a.colossus ? 0.7 : 1) * (1 - 0.08 * (a.giant || 0));
+    const speed =
+      a.speed *
+      (a.sprintUntil > this.time ? 1.18 : 1) *
+      (a.slow > 0 ? 0.56 : 1) *
+      (a.colossus ? 0.7 : 1) *
+      (1 - 0.08 * (a.giant || 0));
     a.vx = a.vx * speed + a.shoveX;
     a.vy = a.vy * speed + a.shoveY;
     a.shoveX *= Math.exp(-dt * 14);
@@ -2348,7 +2527,7 @@ class Match {
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       if (f === 1) a.landing = null;
-      if (!predict) this.burst(a, "white", 1);
+      if (!predict) this.burst(a, effectColor(a, 7, "white"), 1);
       if (!predict && a.ram)
         for (const b of this.list) {
           if (
@@ -2394,11 +2573,21 @@ class Match {
     }
   }
   respawnActor(a) {
+    a.xp = 0;
     this.shots = this.shots.filter((s) => s.owner !== a);
     this.zones = this.zones.filter((z) => z.source !== a);
     Object.assign(a, {
       lifeKills: 0,
       lifeXP: 0,
+      reserve: 0,
+      absorbCarry: 0,
+      stolen: 0,
+      xpCarry: 0,
+      run: runStats(),
+      haul: 0,
+      haulUntil: 0,
+      streak: 0,
+      sprintUntil: 0,
       recentKills: [],
       multi: 0,
       damageLog: [],
@@ -2413,7 +2602,7 @@ class Match {
     if (!a.id) {
       const fresh = this.spawn(0, a.name);
       this.list.pop();
-      const { kills, deaths, dragons, slot, color, bestCombo, version, revenge } = a;
+      const { kills, deaths, dragons, slot, color, bestCombo, version, revenge, grave, lastRun, look } = a;
       for (const key of Object.keys(a)) if (!Object.hasOwn(fresh, key)) delete a[key];
       Object.assign(a, fresh, {
         kills,
@@ -2423,6 +2612,9 @@ class Match {
         color,
         bestCombo,
         revenge,
+        grave,
+        lastRun,
+        look,
         version: version + 1,
       });
     } else this.scaleOpponent(a, true);
@@ -2453,6 +2645,8 @@ class Match {
         if ((a.id || this.network) && (a.respawn -= dt) <= 0) this.respawnActor(a);
         continue;
       }
+      a.run.seconds += dt;
+      this.absorb(a, dt);
       a.grace = Math.max(0, (a.grace || 0) - dt);
       a.evadeWait -= dt;
       a.evade -= dt;
@@ -2503,11 +2697,12 @@ class Match {
         if (Math.random() < dt * 12) this.burst(a, "#ff9122", 2);
         if (a.hp <= 0) continue;
       }
+      const reach = (a.id ? 24 : 88) + 45 * Math.sqrt(a.magnet || 0);
       for (let j = this.drops.length - 1; j >= 0; j--) {
         const d = this.drops[j],
           heart = d.type === "heart";
         if (d.flight > 0.4 || (heart && a.hp >= a.max && !a.alchemy)) continue;
-        if (Math.abs(d.x - a.x) > 90 || Math.abs(d.y - a.y) > 90) continue;
+        if (Math.abs(d.x - a.x) > reach || Math.abs(d.y - a.y) > reach) continue;
         const r = dist(d, a);
         if (r < (a.id ? 24 : 32)) {
           this.drops.splice(j, 1);
@@ -2515,12 +2710,12 @@ class Match {
           if (heart && (a.hp < a.max || shieldMissing))
             this.heal(a, 32 + a.max * 0.12 * mastery(a, "medkit"));
           else {
-            const gain = this.earn(a, heart ? 3 : d.value || 1);
-            if (!a.id && (heart || gain >= 3)) this.label(d, "+" + gain + " XP", "#ffe66d", a.slot);
+            if (heart) this.label(d, "+" + this.earn(a, 3) + " XP", "#ffe66d", a.slot);
+            else this.collect(a, d);
           }
           this.burst(d, heart ? "#ff7584" : "#8affff", 5);
           if (!a.id) this.cue(a, heart ? "heart" : "crystal");
-        } else if (!a.id && r < 88 && clearShot(a, d)) {
+        } else if (r < reach && clearShot(a, d)) {
           d.x += (a.x - d.x) * dt * 10;
           d.y += (a.y - d.y) * dt * 10;
         }

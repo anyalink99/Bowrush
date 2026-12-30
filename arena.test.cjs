@@ -663,7 +663,7 @@ test("All 14 evolutions require every ingredient at the specified rank", () => {
     }
   }
   const mythics = upgrades.filter((u) => u.tier === 4);
-  assert.equal(mythics.length, 4);
+  assert.equal(mythics.length, 5);
   assert.ok(mythics.every((u) => !u[6](m.hero)));
   m.hero.level = 20;
   assert.ok(mythics.every((u) => u[6](m.hero)));
@@ -707,11 +707,14 @@ test("Checkpoints and online progression keep trajectories, draft and exile stat
   grant(a, "Орбита", 5);
   grant(a, "Молния", 2);
   grant(a, "Тесла");
-  Object.assign(a, { level: 14, pending: 1, reroll: 0 });
+  Object.assign(a, { level: 14, pending: 1, reroll: 0, lifeXP: 750, reserve: 200, stolen: 5 });
+  m.nextRush = 300;
   m.offer();
   m.shoot(a);
   m.zone(a, a, "void", 90, 1);
   const w = api.restoreCheckpoint(JSON.parse(JSON.stringify(api.checkpoint(m))), 0, () => {});
+  assert.equal(w.nextRush, 300);
+  assert.equal(w.hero.reserve, 200);
   assert.equal(w.shots[0].spin.laps, 5);
   assert.equal(w.shots[0].owner, w.hero);
   assert.equal(w.zones[0].source, w.hero);
@@ -720,6 +723,8 @@ test("Checkpoints and online progression keep trajectories, draft and exile stat
   api.restorePlayer(b, api.playerProgress(a));
   assert.equal(b.orbit, 5);
   assert.equal(b.tesla, 1);
+  assert.equal(b.reserve, 200);
+  assert.equal(b.stolen, 5);
   assert.equal(b.chargedAt, 14);
   assert.equal(b.choices[0][0], "Изгнать навык");
   assert.equal(w.choices[0][0], "Изгнать навык");
@@ -836,7 +841,7 @@ test("Reward thresholds apply between levels, across lives and inside a four sec
   assert.equal(a.lifeKills + a.lifeXP, 0);
   assert.equal(a.kills, 5);
 });
-test("A rich victim leaves 40 percent on the floor, no skills, and a bounded total", () => {
+test("A victim drops 70% earned XP, no skills and a separate bounded kill award", () => {
   function reward(level, grade, lifeKills, lifeXP, gap = 0) {
     const m = duel(),
       [a, b] = m.list;
@@ -845,18 +850,17 @@ test("A rich victim leaves 40 percent on the floor, no skills, and a bounded tot
     grant(b, "Орбита");
     m.hit(b, a, 999);
     assert.equal(a.orbit, 0);
-    const total = a.xp + floorXP(m);
-    assert.equal(a.xp, Math.round(0.6 * total));
-    return total;
+    assert.equal(floorXP(m), Math.floor((lifeXP * 7) / 10));
+    return a.xp;
   }
-  assert.equal(reward(1, 0, 0, 0), 5);
+  assert.equal(reward(1, 0, 0, 0), 3);
   const plain = reward(40, 0, 0, 0);
   assert.ok(plain > 5);
-  assert.ok(reward(40, 0, 0, 900) > plain);
+  assert.ok(reward(40, 0, 0, 900) === plain);
   assert.ok(reward(40, 0, 10, 0) > plain);
   assert.ok(reward(40, 0, 0, 0, 5) > plain);
   assert.ok(reward(40, 0, 0, 0, -5) < plain);
-  assert.ok(reward(40, 4, 35, 99999, 20) <= nextLevelXP(40) * 0.85);
+  assert.ok(reward(40, 4, 35, 99999, 20) <= nextLevelXP(40) * 0.4);
   assert.ok(reward(1, 4, 35, 99999, 50) < 16);
 });
 test("Gem bursts conserve every denomination off lava, bounce, settle and protect valuable drops", () => {
@@ -890,7 +894,7 @@ test("Assists count real HP in the last six seconds and never reward a replaceme
   assert.ok(d.xp > 0 && d.xp < a.xp);
   assert.equal(a.kills, 1);
   assert.equal(d.kills, 0);
-  assert.equal(a.xp + d.xp + floorXP(m), 13);
+  assert.equal(a.xp + d.xp + floorXP(m), 11);
   m.respawnActor(b);
   b.immune = 0;
   m.hit(b, c, 100);
@@ -1043,7 +1047,9 @@ test("Mixed hunts with two caches stay close to the previous level curve through
       m.fx = [];
       m.hit(b, a, 1e8);
       // Five ambient gems per kill, two in three loot piles, one cache per 35 kills.
-      m.earn(a, 5 + (i % 3 ? floorXP(m) : 0));
+      m.earn(a, 5);
+      if (i % 3) for (const d of m.drops) if (d.type === "gem") m.collect(a, d);
+      m.absorb(a, i % 6 ? 8 : 2);
       if (i % 35 === 0) {
         m.drops = [];
         m.nextTreasure = m.time;
@@ -1060,4 +1066,133 @@ test("Mixed hunts with two caches stay close to the previous level curve through
     const mean = sums.get(kills);
     assert.ok(Math.abs(mean - old) < 0.06 * old, kills + " kills gave level " + mean);
   }
+});
+
+test("A full 1000 → 700 → 490 inheritance survives death before absorption", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  m.network = true;
+  a.lifeXP = 1000;
+  const dragon = m.spawn(CAPACITY, "Dragon");
+  dragon.dragon = true;
+  m.hit(a, dragon, 1e6);
+  assert.equal(floorXP(m), 700);
+  assert.equal(a.lastRun.lost, 700);
+  m.respawnActor(a);
+  assert.equal(a.lifeXP, 0);
+  grant(b, "Алчность");
+  for (const d of m.drops) if (d.type === "gem") m.collect(b, d);
+  assert.equal(a.grave.carrier, b.slot);
+  assert.equal(b.lifeXP, 700);
+  assert.equal(b.reserve, 700);
+  assert.equal(b.xp, 0);
+  m.absorb(b, 10);
+  assert.ok(b.xp < b.next);
+  assert.equal(b.lifeXP, 700);
+  m.drops = [];
+  m.hit(b, a, 1e6);
+  assert.equal(floorXP(m), 490);
+  assert.equal(a.grave.expiry, 0);
+  assert.equal(a.run.prize, a.xp + 490);
+});
+test("No XP is minted by automatic bot training, pickpocket or assist multipliers", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  m.threat = 45;
+  m.scaleOpponent(b);
+  assert.ok(b.level > 25);
+  assert.equal(b.lifeXP, 0);
+  grant(a, "Карманник");
+  b.lifeXP = 200;
+  b.immune = 0;
+  for (let i = 0; i < 500 && !b.stolen; i++) m.hit(b, a, 0.01, true);
+  assert.equal(b.stolen, 7);
+  assert.equal(floorXP(m), 7);
+  m.hit(b, a, 1e9);
+  assert.equal(floorXP(m), 140);
+  m.respawnActor(b);
+  assert.equal(b.reserve + b.lifeXP + b.stolen, 0);
+});
+test("A rush has five pulses over 20 seconds, miners chain pickups and greed only buffs fresh XP", () => {
+  const m = duel(),
+    a = m.hero;
+  m.time = m.nextRush;
+  for (let i = 0; i <= 20; i++) {
+    m.treasure(1);
+    if (i === 0) assert.equal(m.rushEnd, m.time + 20);
+    m.time++;
+  }
+  assert.equal(floorXP(m), 35 + 13);
+  grant(a, "Старатель");
+  grant(a, "Алчность");
+  assert.equal(a.max, 124);
+  for (let i = 0; i < 3; i++) m.collect(a, { value: 4 });
+  assert.equal(a.haul, 15);
+  assert.ok(a.sprintUntil > m.time);
+  m.time += 3;
+  m.collect(a, { value: 300, legacy: true });
+  assert.equal(a.haul, 300);
+  assert.equal(a.lifeXP, 315);
+  assert.equal(a.xp, 15);
+});
+test("A bounty hunter recovers HP and dash on a wanted kill", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  grant(a, "Охотник за головами");
+  a.dashWait = 2;
+  a.hp = 20;
+  b.lifeKills = 5;
+  m.hit(b, a, 1e5);
+  assert.equal(a.dashWait, 0);
+  assert.equal(a.hp, 26 + a.max * 0.18);
+});
+test("Large piles conserve XP and use a bounded number of gem stacks", () => {
+  const m = duel();
+  m.scatter(m.hero, 999999, false, true);
+  assert.equal(floorXP(m), 999999);
+  assert.ok(m.drops.length < 40);
+  assert.ok(m.drops.every((d) => d.legacy));
+});
+test("A primary projectile can only count once towards accuracy", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  a.pierce = 3;
+  const c = m.spawn(2, "C");
+  Object.assign(c, { x: b.x + 35, y: b.y, immune: 0 });
+  m.launch(a, a, 0);
+  for (let i = 0; i < 40; i++) m.arrows(0.01);
+  assert.equal(a.run.shots, 1);
+  assert.equal(a.run.hits, 1);
+  assert.ok(a.run.damage > a.run.peak);
+  assert.equal(a.run.damage, b.run.taken + c.run.taken);
+});
+
+test("Magnet draws inheritance from outside the normal radius and does not apply greed", () => {
+  const m = duel(),
+    [a, b] = m.list;
+  b.brain = 100;
+  b.delay = 100;
+  b.goal = b;
+  Object.assign(a, { x: 1120, y: 800 });
+  Object.assign(b, { x: 400, y: 800 });
+  m.drop({ x: 1120, y: 685 }, "gem", 35, { legacy: true });
+  m.tick(1 / 90, idle);
+  assert.equal(m.drops[0].y, 685);
+  grant(a, "Магнит");
+  grant(a, "Алчность");
+  for (let i = 0; i < 20; i++) m.tick(1 / 90, idle);
+  assert.equal(a.reserve, 35);
+  assert.equal(a.lifeXP, 35);
+  assert.equal(a.xp, 0);
+});
+test("All ten outfit presets are valid, invalid remote looks fall back to the default", () => {
+  const { outfits, validLook, outfitCode } = vm.runInNewContext(
+    simulation + "\n({outfits,validLook,outfitCode})",
+  );
+  const codes = outfits.map(outfitCode);
+  assert.equal(new Set(codes).size, 10);
+  for (const code of codes) assert.equal(validLook(code), code);
+  for (const value of [null, {}, "fff", codes[0] + "!"]) assert.equal(validLook(value), codes[0]);
+  const m = new Match("ninja", () => {});
+  assert.equal(new Set(m.list.slice(0, CAPACITY).map((a) => a.name.toLowerCase())).size, CAPACITY);
 });

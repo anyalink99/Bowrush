@@ -236,6 +236,7 @@ function start() {
   } catch {
     match = new Match(stats.name || "Лучник", gameSound);
   }
+  match.hero.look = validLook(stats.look);
   match.network = false;
   showMatch();
 }
@@ -336,8 +337,8 @@ const validRoomCode = (code) => /^[A-Z0-9]{4,12}$/.test(code);
 function friendRoom(initial = "") {
   dialog(
     "friends",
-    "Играть с друзьями",
-    '<form id="friendForm"><label for="friendName">Твой ник</label><input id="friendName" maxlength="14" placeholder="Лучник" autocomplete="off">' +
+    "С друзьями · WIP",
+    '<p class="wip">Комнаты по коду в разработке. Подключение может не сработать.</p><form id="friendForm"><label for="friendName">Твой ник</label><input id="friendName" maxlength="14" placeholder="Лучник" autocomplete="off">' +
       '<label for="friendCode">Код комнаты</label><input id="friendCode" required placeholder="Код из приглашения" autocomplete="off" spellcheck="false" autocapitalize="characters">' +
       '<button class="gold">Войти по коду</button></form>' +
       (initial ? "" : '<button class="blue" id="create">Создать комнату</button>'),
@@ -389,10 +390,10 @@ function bindCopyRoom(code) {
   button.onclick = async () => {
     try {
       await navigator.clipboard.writeText(url.href);
-      button.textContent = "Ссылка скопирована";
+      button.textContent = "Ссылка скопирована · WIP";
       setTimeout(() => (button.textContent = label), 1800);
     } catch {
-      window.prompt("Ссылка на комнату", url.href);
+      window.prompt("Ссылка на комнату · WIP", url.href);
     }
   };
 }
@@ -401,11 +402,11 @@ function showLobby(s) {
   menu.hidden = false;
   dialog(
     "room",
-    "Лобби",
+    "Лобби · WIP",
     '<div class="lobby"><div class="invite"><div class="roomKey">' +
       s.code +
       "</div>" +
-      '<button id="copyRoom">Скопировать ссылку</button>' +
+      '<button id="copyRoom">Скопировать ссылку · WIP</button>' +
       '<p role="status" id="networkStatus">Подключение…</p></div>' +
       '<div class="roomList"><div id="roomCount"></div><div id="roomMembers"></div></div>' +
       '<div class="roomActions">' +
@@ -452,10 +453,11 @@ function refreshPlayers() {
     (link.host || link.hadRemoteFrame ? "Бой продолжается" : "Подключение…") +
     " · Игроков " +
     players.length +
-    " / " +
-    CAPACITY;
+    " · Ботов " +
+    (CAPACITY - players.length);
   if ($("#playerCount").textContent !== caption) $("#playerCount").textContent = caption;
 }
+$("#character").onclick = openWardrobe;
 $("#friends").onclick = () => friendRoom();
 function openInvite() {
   const raw = new URLSearchParams(location.hash.slice(1)).get("room");
@@ -550,6 +552,22 @@ function drawBuild(force = false) {
     skills.append(item);
   }
 }
+function runReport(r) {
+  if (!r) return "";
+  const time = Math.floor(r.seconds);
+  return (
+    row("Время жизни", Math.floor(time / 60) + ":" + String(time % 60).padStart(2, "0")) +
+    row("Урон нанесён / получен", Math.round(r.damage) + " / " + Math.round(r.taken)) +
+    row(
+      "Точность",
+      r.shots ? Math.round((100 * r.hits) / r.shots) + "%  ·  " + r.hits + " / " + r.shots : "—",
+    ) +
+    row("Сильнейший удар", Math.round(r.peak)) +
+    row("Заработано", r.earned + " XP") +
+    row("Оставлено на арене", r.lost + " XP") +
+    row("Ценнейшая цель", r.victim ? r.victim + " · " + r.prize + " XP" : "—")
+  );
+}
 function pause() {
   if (state !== "play") return;
   closeRemovals();
@@ -559,15 +577,22 @@ function pause() {
     link ? "Онлайн" : "Пауза",
     '<div class="runInfo">' +
       (link ? '<p id="playerCount"></p>' : "") +
-      (link?.code ? '<button id="copyRoom">Код ' + link.code + " · Скопировать ссылку</button>" : "") +
+      (link?.code ? '<button id="copyRoom">WIP · Код ' + link.code + " · Скопировать ссылку</button>" : "") +
       (link ? '<p id="players"></p>' : "") +
       row("Счёт / смерти", match.hero.kills + " / " + match.hero.deaths) +
       row("Убийства / XP за жизнь", match.hero.lifeKills + " / " + match.hero.lifeXP) +
       row("Драконов", match.hero.dragons) +
       row("Уровень", match.hero.level) +
       '<div id="build"></div></div>' +
+      (match.hero.lastRun
+        ? "<details><summary>Прошлая жизнь</summary>" + runReport(match.hero.lastRun) + "</details>"
+        : "") +
       "<details><summary>Награды на арене</summary><div class='recipes'>" +
-      row("Кристаллы", "1 · 3 · 7 · 15 XP") +
+      row("Кристаллы", "1 · 3 · 7 · 15 · 35 · 75 · 150 · 300 XP") +
+      row("Наследство", "70% опыта за жизнь") +
+      row("Песочные часы", "XP постепенно перейдёт в уровни") +
+      row("Крест / бирюзовое кольцо", "Место гибели / носитель наследства") +
+      row("Золотая лихорадка", "20 секунд добычи в центре") +
       row("Крупный ромб на карте", "Россыпь кристаллов") +
       row("Золотой круг", "Полное логово") +
       row("Корона", "От +25% за 5 убийств") +
@@ -625,7 +650,14 @@ function updateVolume() {
 $("#pause").onclick = pause;
 function dismiss() {
   if (state === "pause") resume();
-  else if (state === "how" || state === "stats" || state === "end" || state === "friends" || state === "room")
+  else if (
+    state === "wardrobe" ||
+    state === "how" ||
+    state === "stats" ||
+    state === "end" ||
+    state === "friends" ||
+    state === "room"
+  )
     home();
 }
 $("#dismiss").onclick = dismiss;
@@ -775,9 +807,9 @@ function end() {
     "Конец боя",
     '<p id="result"></p>' +
       row("Счёт", score) +
-      row("Убийства / XP за жизнь", match.hero.lifeKills + " / " + match.hero.lifeXP) +
       row("Драконов", match.hero.dragons) +
       row("Уровень", match.hero.level) +
+      runReport(match.hero.lastRun) +
       row("Лучшая серия", match.bestCombo) +
       row(record ? "Новый рекорд!" : "Рекорд", stats.best) +
       '<button id="again" class="gold">Ещё раз</button><button id="exit" class="blue">В меню</button>',

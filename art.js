@@ -190,8 +190,28 @@ function makeTerrain() {
       for (const sign of [-1, 1]) box(x - 125, y + sign * 64 - 3, 250, 6, 2, "#735944");
     }
   }
+  for (let i = 1; i <= 180; i++) {
+    const x = (i * 631.3) % W,
+      y = (i * i * 73.9) % H;
+    if (lava(x, y) || [0, 1].some((side) => Math.abs(x - riverX(y, side)) < 125)) continue;
+    c.save();
+    c.translate(x, y);
+    oval(0, 2, 7, 2, "#a395742e");
+    if (i % 5 === 0) path("M0 1L-6 -6L-1 -2L-2 -12L2 -3L8 -8L3 1Z", "#b9a875");
+    else {
+      oval(1, 0, 4, 2.4, "#c9bda4");
+      oval(0, -1, 3, 1, "#d7cdb5");
+      oval(-6, 2, 1.6, 1, "#c3b9a4");
+    }
+    c.restore();
+  }
   for (const b of blocks) {
+    c.save();
+    c.shadowColor = "#4a372644";
+    c.shadowBlur = 14;
+    c.shadowOffsetY = 6;
     box(b.x, b.y + 7, b.w, b.h, 5, "#968c78");
+    c.restore();
     box(b.x, b.y, b.w, b.h, 5, "#b6ab93");
     box(b.x + 5, b.y + 4, b.w - 10, 3, 2, "#ffffff32");
   }
@@ -200,6 +220,7 @@ function makeTerrain() {
 const nameSize = (a) => Math.max(10, Math.max(16, phoneLayout() ? 12 / zoom : 0) / bodyScale(a));
 const archerName = (a) => a.name + " · " + a.level;
 const elementColor = (a) => (a.fire ? "#ff8535" : a.frost ? "#8ae6ff" : "#86d555");
+const footsteps = new Map();
 function archer(a, t) {
   if (classic) return classicArt.archer(a, t);
   const me = a === match.hero,
@@ -215,7 +236,7 @@ function archer(a, t) {
   if (me) path("M-6 -62H6L0 -55Z", col);
   hunterBadge(a, phoneLayout() ? -66 : -61);
   title(
-    archerName(a),
+    a.level >= 100 && skinOf(a).parts[10] ? "✦ " + archerName(a) + " ✦" : archerName(a),
     0,
     phoneLayout() ? -49 : -46,
     nameSize(a),
@@ -232,17 +253,31 @@ function archer(a, t) {
     c.translate(0, -3 * kick);
     c.scale(1 + 0.16 * kick, 1 - 0.19 * kick);
   }
-  for (const k of [-1, 1]) box(k * 8 - 5, 5 + k * Math.sin(a.walk) * 2, 10, 13, 4, ink);
-  c.rotate(a.aim);
-  c.translate(-a.recoil * 25, 0);
-  path("M-10 3L-36 14L-29 5L-40 1L-14 -4Z", col);
-  oval(0, -3, 20, 20, a.flash > 0 ? "#fffaf0" : col, ink, 3);
-  box(-10, -11, 29, 17, 8, ink);
-  for (const k of [-2, 9]) box(k, -7, 4, 8, 2, "#fffaf0");
-  path("M24 -22L11 0L24 22", null, ink, 1.5);
-  path("M24 -22Q45 0 24 22M17 0H43", null, ink, 3.8);
-  path("M39 -5L50 0L39 5Z", ink);
-  oval(16, 0, 5, 5, col);
+  if (!calm.matches && a.walk) {
+    const skin = skinOf(a);
+    const trail = a.dash > 0 || (a.level >= 30 && skin.parts[10]);
+    const prev = footsteps.get(a.slot);
+    if (!prev || prev.walk !== a.walk) {
+      const samples = prev && dist(prev, a) < 90 ? prev.samples : [];
+      samples.unshift({ x: a.x, y: a.y, t });
+      footsteps.set(a.slot, { x: a.x, y: a.y, walk: a.walk, samples: samples.slice(0, 12) });
+    }
+    const scale = bodyScale(a);
+    for (const p of footsteps.get(a.slot).samples) {
+      const age = t - p.t;
+      if (age <= 0 || age > 0.22) continue;
+      c.globalAlpha = (1 - age / 0.22) * (trail ? 0.36 : 0.18);
+      oval(
+        (p.x - a.x) / scale,
+        (p.y - a.y) / scale + 13,
+        trail ? 10 : 5,
+        trail ? 4 : 3,
+        a.dash > 0 ? effectColor(a, 7, "#fffbdd") : trail ? skin.accent : "#ac9266",
+      );
+    }
+    c.globalAlpha = 1;
+  }
+  drawSkin(a, t);
   c.restore();
 }
 function huntIcon(x, y, scale, skull) {
@@ -287,6 +322,24 @@ function hunterBadge(a, y) {
   if (skull) huntIcon(width ? width / 2 + 9 : 0, y + offset, 0.8, true);
 }
 function gemShape(value) {
+  if (value >= 35) {
+    const [main, edge] =
+      value >= 300
+        ? ["#ffd96c", "#c85628"]
+        : value >= 150
+          ? ["#90dcff", "#2854ac"]
+          : value >= 75
+            ? ["#dcadff", "#833da4"]
+            : ["#8ef6c6", "#168469"];
+    oval(0, 0, 24, 24, main + "55");
+    path("M0 -19L14 -8L10 11L0 19L-10 11L-14 -8Z", main, edge, 2);
+    path("M-14 -8L0 19L14 -8L0 -3Z", edge);
+    path("M0 -16L5 -7L0 -4L-6 -7Z", "#fffae5");
+    if (value >= 150) path("M-12 -14L-7 -10L0 -18L7 -10L12 -14L10 -6H-10Z", "#ffdf6e", "#a86938", 1.3);
+    if (value >= 300) oval(0, 4, 6, 6, "#fff9c6", main);
+    if (value > 300) title(String(value), 0, 4, 11);
+    return;
+  }
   const rainbow = value === 15,
     gold = value === 7;
   const size = rainbow ? 1.38 : gold ? 1.19 : 1;
@@ -341,8 +394,8 @@ function arrow(s) {
   c.globalAlpha = elemental ? 0.42 : 0.21;
   path("M-4 -4L-65 0L-4 4Z", elemental ? elementColor(a) : color);
   c.globalAlpha = 1;
-  path("M-34 0H0M-25 0L-34 -6M-25 0L-34 6", null, color, 3.4);
-  path("M-6 -6L8 0L-6 6Z", color);
+  path("M-34 0H0", null, color, 3.4);
+  arrowTrim(skinOf(a), color);
   if (elemental) oval(-26, 0, 4, 4, elementColor(a), color, 1.3);
   c.restore();
 }
@@ -414,6 +467,16 @@ function hud(m, sticks) {
   else {
     box(mid - len / 2, phone ? top + 30 : 43, len, 8, 4, "#c9bfa9");
     if (a.xp > 0) box(mid - len / 2, phone ? top + 30 : 43, (len * a.xp) / a.next, 8, 4, "#368492");
+  }
+  const rush = m.rushEnd > m.time;
+  if (rush || a.reserve > 0) {
+    const line =
+      (rush ? (small ? "Лихорадка · " : "Золотая лихорадка · ") + Math.ceil(m.rushEnd - m.time) + " с" : "") +
+      (rush && a.reserve ? "   " : "") +
+      (a.reserve ? "⌛ " + a.reserve + " XP" : "");
+    const y = top + (phone ? 80 : small ? 86 : classic ? 58 : 51);
+    if (small) title(line, mid, y, 12, "#ffe09c", "center", "#413930");
+    else label(line, mid, y, 12, own);
   }
   const hw = small ? len : 174,
     hx = small ? mid - len / 2 : classic ? 94 : 27,
@@ -493,11 +556,19 @@ function hud(m, sticks) {
     path("M0 -6L5 0L0 6L-5 0Z", "#ffe067", "#7a4c26", 1.6);
     c.restore();
   }
+  if (a.grave?.until > m.time) {
+    c.save();
+    c.translate(mx + a.grave.x * scale, my + a.grave.y * scale);
+    path("M-5 -5L5 5M5 -5L-5 5", null, ink, 5);
+    path("M-5 -5L5 5M5 -5L-5 5", null, "#ffce65", 2.5);
+    c.restore();
+  }
   // Players stay visible when several markers overlap.
   for (const v of [...m.list].sort((u, v) => Number(!u.id) - Number(!v.id))) {
     if (v.hp <= 0) continue;
     const X = mx + v.x * scale,
       Y = my + v.y * scale;
+    if (a.grave?.carrier === v.slot && a.grave.expiry > m.time) oval(X, Y, 9, 9, "#40eecc55", "#128880", 2.5);
     if (v === a && bounty(v.lifeKills)) huntIcon(X, Y - 8, small ? 0.38 : 0.45, false);
     if (v.dragon && v.hoard >= hoardLimit) oval(X, Y, 7, 7, "#ffca4b66", "#f6aa20", 2);
     if (v !== a && (a.revenge === v.slot || bounty(v.lifeKills) || v.grade === 4)) {
@@ -664,6 +735,13 @@ function draw(m, sticks) {
       else {
         companions(m, a);
         archer(a, m.time);
+        if (a.haulUntil > m.time && (a === m.hero || a.haul >= 7)) {
+          const age = 1.1 - (a.haulUntil - m.time);
+          c.save();
+          c.globalAlpha = clamp((1.1 - age) * 4, 0, 1);
+          title("+" + a.haul + " XP", a.x, a.y + bodyScale(a) * 33 - age * 10, 16, "#ffe697");
+          c.restore();
+        }
       }
     }
   for (const s of m.shots) {
@@ -695,7 +773,8 @@ function draw(m, sticks) {
   if (m.hero.hp <= 0 && m.network) {
     box(vw / 2 - 160, vh / 2 - 60, 320, 120, 18, "#112346ee", ink);
     title("Возрождение через " + Math.ceil(m.hero.respawn) + " с", vw / 2, vh / 2 - 17, 21, "#ffe56a");
-    title("Тебя сразил " + m.hero.finisher, vw / 2, vh / 2 + 19, 16);
+    title("Тебя сразил " + m.hero.finisher, vw / 2, vh / 2 + 10, 16);
+    title("На арене осталось " + (m.hero.lastRun?.lost || 0) + " XP", vw / 2, vh / 2 + 36, 14, "#ffe697");
   }
   if (
     m.hero.hp > 0 &&

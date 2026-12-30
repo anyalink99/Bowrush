@@ -1,0 +1,316 @@
+#start .extras {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+#start .extras button {
+  font: clamp(13px, 1.3vw, 16px) Nunito;
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: #303838;
+  background: #fffaf0;
+  margin: 0;
+  white-space: nowrap;
+  min-height: 40px;
+}
+#start #character {
+  background: #356e73;
+  color: white;
+}
+#start .extras small {
+  font-size: 10px;
+  display: inline-block;
+  background: #e8c986;
+  color: #624522;
+  padding: 2px 4px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+[data-classic] #character {
+  display: none;
+}
+#panel.wardrobe {
+  width: min(870px, 96vw);
+  padding: 24px;
+  color: #303838;
+  font: 15px Nunito;
+}
+.fitting {
+  display: grid;
+  grid-template-columns: 42% 1fr;
+  gap: 24px;
+}
+.mannequin {
+  background:
+    radial-gradient(ellipse at 50% 42%, #faf3dd 0 42%, transparent 42.5%),
+    linear-gradient(140deg, #ede5ce, #d9ceb5);
+  border: 1px solid #d5c6ac;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 12px;
+  min-width: 0;
+}
+#panel #portrait {
+  width: 100%;
+  aspect-ratio: 600/490;
+  cursor: crosshair;
+  touch-action: none;
+}
+.wardrobe :is(.levels, .selector, .slots, .palette, .tabs, .evolve) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.levels {
+  width: 94%;
+  font-size: 14px;
+}
+#panel .levels input {
+  flex: 1;
+  width: 60px;
+  min-width: 0;
+  accent-color: #356e73;
+  touch-action: none;
+}
+.levels output {
+  min-width: 28px;
+  text-align: right;
+}
+.wardrobe .evolve {
+  font-size: 14px;
+  margin-top: 10px;
+}
+#panel #evolve {
+  width: 18px;
+  height: 18px;
+  accent-color: #356e73;
+}
+.wardrobe .controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.wardrobe label {
+  font: 13px Nunito;
+  color: #514739;
+}
+.wardrobe select,
+.wardrobe button:not(#dismiss, .gold) {
+  background: #ece6da;
+  color: #303838;
+  padding: 7px 10px;
+  border-radius: 7px;
+  min-height: 38px;
+  border: 0;
+  font: 15px Nunito;
+  cursor: pointer;
+}
+.wardrobe select {
+  width: 100%;
+  display: block;
+  margin-top: 3px;
+  background: #fffdf6;
+  border: 1px solid #d5c6ac;
+}
+.wardrobe :is(.selector, .slots) {
+  align-items: flex-end;
+}
+.wardrobe :is(.selector, .slots) label {
+  min-width: 0;
+  flex: 1;
+}
+#panel #shuffle {
+  font: 26px/1 Nunito;
+  padding: 5px;
+  width: 42px;
+}
+#panel .tabs button {
+  flex: 1;
+  padding: 6px 4px;
+}
+#panel .tabs [aria-pressed="true"],
+#panel #storeFit {
+  background: #356e73;
+  color: white;
+}
+.partGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+.palette {
+  justify-content: space-between;
+}
+.palette label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+#panel .palette input {
+  appearance: none;
+  display: inline-block;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.palette input::-webkit-color-swatch {
+  border-radius: 6px;
+  border: 1px solid #30272244;
+}
+#panel #applyFit {
+  height: 46px;
+  font-size: 19px;
+  width: 100%;
+  margin: 0;
+}
+.wardrobe button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#panel .wip {
+  font-size: 14px;
+  line-height: 1.35;
+  margin-bottom: 8px;
+}
+@media (max-height: 590px), (max-width: 760px) {
+  #panel.wardrobe {
+    padding: 14px;
+  }
+  #panel.wardrobe h1 {
+    font-size: 20px;
+    margin-bottom: 8px;
+  }
+  .fitting {
+    gap: 12px;
+    grid-template-columns: 36% 1fr;
+  }
+  .mannequin {
+    position: sticky;
+    top: 8px;
+    align-self: start;
+    padding: 8px;
+  }
+  #panel #portrait {
+    max-height: 55vh;
+    object-fit: contain;
+  }
+  .partGrid,
+  .wardrobe .controls {
+    gap: 6px;
+  }
+  .wardrobe select,
+  #panel.wardrobe button:not(#dismiss, .gold) {
+    font-size: 14px;
+    padding: 5px;
+    min-height: 36px;
+  }
+  .wardrobe label,
+  .wardrobe .evolve {
+    font-size: 12px;
+  }
+  .wardrobe .palette label {
+    flex-direction: column;
+    gap: 0;
+  }
+  .wardrobe .tabs {
+    margin-right: 32px;
+  }
+  #start .extras button {
+    min-height: 44px;
+    font-size: 14px;
+    padding: 7px;
+  }
+}
+@media (max-width: 550px) {
+  .fitting {
+    grid-template-columns: 1fr;
+  }
+  .mannequin {
+    position: static;
+  }
+  #panel #portrait {
+    width: 200px;
+  }
+}
+@media (min-width: 560px) and (max-height: 500px) {
+  #panel.wardrobe {
+    width: min(900px, 96vw);
+    padding: 10px 12px;
+  }
+  #panel.wardrobe h1 {
+    position: absolute;
+    top: 17px;
+    left: 24px;
+    font-size: 16px;
+  }
+  .wardrobe .mannequin {
+    padding-top: 32px;
+    align-self: stretch;
+  }
+  #panel #portrait {
+    height: clamp(120px, 47vh, 230px);
+  }
+  .wardrobe .controls {
+    display: grid;
+    grid-template-columns: 1fr 112px;
+    align-content: center;
+    column-gap: 10px;
+  }
+  .wardrobe .selector,
+  .wardrobe .tabs {
+    grid-column: span 2;
+  }
+  .wardrobe .selector {
+    margin-right: 48px;
+  }
+  .wardrobe .selector label,
+  .wardrobe .slots label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+  .wardrobe .selector select,
+  .wardrobe .slots select {
+    margin: 0;
+    min-width: 0;
+  }
+  .wardrobe .tabs {
+    margin: 0;
+  }
+  .wardrobe .palette {
+    flex-direction: column;
+    gap: 2px;
+    justify-content: center;
+  }
+  .wardrobe .palette label {
+    flex-direction: row;
+    gap: 5px;
+    width: 100%;
+  }
+  #panel #applyFit {
+    font-size: 15px;
+    height: 40px;
+  }
+  .wardrobe .slots {
+    gap: 4px;
+  }
+  .wardrobe .slots label {
+    font-size: 0;
+    gap: 0;
+  }
+  #panel .levels input {
+    height: 28px;
+  }
+}

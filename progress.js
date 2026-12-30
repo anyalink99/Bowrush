@@ -33,6 +33,9 @@ function checkpoint(m) {
       {
         time: m.time,
         nextTreasure: m.nextTreasure,
+        nextRush: m.nextRush,
+        rushEnd: m.rushEnd,
+        nextPulse: m.nextPulse,
         lastSite: m.lastSite,
         zones: m.zones,
         drops: m.drops,
@@ -66,6 +69,14 @@ function restoreCheckpoint(data, slot, sound) {
         blood: 0,
         lifeKills: 0,
         lifeXP: 0,
+        run: runStats(),
+        reserve: 0,
+        stolen: 0,
+        absorbCarry: 0,
+        haul: 0,
+        haulUntil: 0,
+        streak: 0,
+        sprintUntil: 0,
         grade: 0,
         hoard: 0,
         damageLog: [],
@@ -77,6 +88,7 @@ function restoreCheckpoint(data, slot, sound) {
         input: idleInput(),
       },
     );
+    a.look = !a.look && a.id ? outfitCode(pick(outfits)) : validLook(a.look);
     if (!a.id || a.level > 1) a.next = nextLevelXP(a.level);
     if (typeof a.orbit === "boolean") a.orbit = Number(a.orbit);
     delete a.bans;
@@ -91,6 +103,7 @@ function restoreCheckpoint(data, slot, sound) {
     fx: [],
     over: false,
   });
+  match.nextRush ??= match.time + 150;
   match.nextTreasure ??= match.time + 48;
   for (const s of match.shots) if (s.spin) s.spin.laps ??= 2;
   return match;
@@ -108,6 +121,9 @@ function playerProgress(a) {
       "level",
       "xp",
       "lifeXP",
+      "stolen",
+      "reserve",
+      "run",
       "lifeKills",
       "next",
       "hp",
@@ -128,6 +144,13 @@ function restorePlayer(a, saved) {
   a.xp = integer("xp", 0, a.next - 1);
   a.max += (a.level - 1) * 8;
   a.lifeXP = integer("lifeXP", 0, 10000000);
+  a.reserve = integer("reserve", 0, a.lifeXP);
+  a.stolen = integer("stolen", 0, Math.floor((a.lifeXP * 7) / 10));
+  for (const k of Object.keys(a.run)) {
+    const value = saved.run?.[k];
+    if (k === "victim") a.run.victim = typeof value === "string" ? value.slice(0, 14) : "";
+    else if (Number.isFinite(value)) a.run[k] = clamp(value, 0, 1e9);
+  }
   a.lifeKills = integer("lifeKills", 0, integer("kills", 0, 100000));
   for (const key of ["kills", "deaths", "dragons", "bestCombo", "pending"]) a[key] = integer(key, 0, 100000);
   let remaining = a.level - 1;

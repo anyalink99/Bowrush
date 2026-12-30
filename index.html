@@ -38,12 +38,14 @@
     <link rel="stylesheet" href="themes.css?v=8" />
     <link rel="stylesheet" href="mobile.css?v=1" />
     <script defer src="assets/effects.js?v=6"></script>
-    <script defer src="arena.js?v=9"></script>
-    <script defer src="art.js?v=9"></script>
-    <script defer src="progress.js?v=7"></script>
+    <script defer src="arena.js?v=10"></script>
+    <script defer src="art.js?v=10"></script>
+    <script defer src="progress.js?v=8"></script>
     <script defer src="classic.js?v=9"></script>
-    <script defer src="network.js?v=9"></script>
-    <script defer src="game.js?v=10"></script>
+    <script defer src="network.js?v=10"></script>
+    <link rel="stylesheet" href="wardrobe.css?v=1" />
+    <script defer src="wardrobe.js?v=1"></script>
+    <script defer src="game.js?v=11"></script>
   </head>
   <body>
     <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
@@ -140,7 +142,10 @@
           <span>/</span>
           <button type="button" id="room" aria-pressed="false">Соло</button>
         </div>
-        <button type="button" id="friends">Играть с друзьями</button>
+        <div class="extras">
+          <button type="button" id="character">Персонаж</button
+          ><button type="button" id="friends">С друзьями <small>WIP</small></button>
+        </div>
       </form>
       <button class="themeSwitch" id="theme" title="Сменить оформление">Тема · Песчаный двор</button>
     </main>

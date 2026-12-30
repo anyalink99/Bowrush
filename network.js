@@ -90,7 +90,7 @@ async function connectRoom(session) {
     const Trystero = createTrystero();
     session.room = Trystero.joinRoom(
       {
-        appId: session.code ? "bowrush-friends-v5" : "bowrush-public-v4",
+        appId: session.code ? "bowrush-friends-v6" : "bowrush-public-v5",
         ...(session.code ? { use: [Trystero.scale({ maxDirectPeers: CAPACITY })] } : {}),
         identity: "none",
         relayConfig: {
@@ -146,7 +146,7 @@ function setNetworkStatus(message) {
   const element = document.querySelector("#networkStatus");
   if (element && element.textContent !== message) element.textContent = message;
   const badge = document.querySelector("#networkBadge");
-  const text = link?.code ? link.code + " · " + message : message;
+  const text = link?.code ? "WIP · " + link.code + " · " + message : message;
   if (badge && badge.textContent !== text) badge.textContent = text;
 }
 function announce(session, id) {
@@ -383,6 +383,7 @@ function requestSlot(session, id) {
     joinId: session.joinId,
     token: session.token,
     name: stats.name,
+    look: validLook(stats.look),
     progress: session.progress,
   });
 }
@@ -442,6 +443,7 @@ function becomeHost(session, assigned = false) {
     restorePlayer(match.hero, session.progress);
     match.offer();
   }
+  match.hero.look = validLook(stats.look);
   if (state === "room") showMatch();
 }
 
@@ -504,6 +506,7 @@ function receiveNetwork(session, id, data) {
           Object.assign(actor, recovered, { slot, name: actor.name, input: idleInput(), damageLog: [] });
           session.recovered.delete(data.token);
         } else restorePlayer(actor, data.progress);
+        actor.look = validLook(data.look);
         match.offer(actor);
         peer = { slot, token: data.token, sounds: [] };
         session.peers.set(id, peer);
@@ -712,7 +715,7 @@ function remoteInputs(m, session) {
 }
 
 const fields =
-  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime huntTimer dash grade lifeKills lifeXP hoard revenge multi multiAt".split(
+  "x y slot id name color hp max level kills walk aim recoil flash slow immune trail dashWait recharge pets size shield fire frost poison respawn dragon elite giant blood shadowPos deaths dragons wardTime huntTimer dash grade lifeKills lifeXP hoard revenge multi multiAt look haul haulUntil sprintUntil reserve stolen".split(
     " ",
   );
 const roundCoord = (v) => Math.round(v * 10) / 10;
@@ -783,6 +786,7 @@ function snapshot(m, p, rows = actorRows(m), shots = shotRows(m)) {
     ct: a.comboTime,
     k: a.shake,
     p: a.pulse,
+    rush: m.rushEnd,
     xp: a.xp,
     next: a.next,
     pending: a.pending,
@@ -795,6 +799,11 @@ function snapshot(m, p, rows = actorRows(m), shots = shotRows(m)) {
     shots: [],
     sounds: p.sounds.splice(0),
   };
+  if (full || a.deaths !== p.deaths || m.time - p.reportAt >= 0.5) {
+    f.report = { grave: a.grave || null, run: a.run, lastRun: a.lastRun || null };
+    p.reportAt = m.time;
+    p.deaths = a.deaths;
+  }
   if (full || p.version !== a.version) {
     f.skills = upgrades.flatMap((u, i) => (a.skills[u[0]] ? [i, a.skills[u[0]]] : []));
     f.cards = a.choices.map(cardId);
@@ -1019,6 +1028,9 @@ function readFrame(f) {
     if (s.version !== f.version || !s.cards) s.cards = f.cards.map(cardById).filter(Array.isArray);
   } else hero.skills = m.hero.skills;
   Object.assign(hero, {
+    grave: (f.report || m.hero).grave,
+    run: (f.report || m.hero).run,
+    lastRun: (f.report || m.hero).lastRun,
     xp: f.xp,
     next: f.next,
     pending: f.pending,
@@ -1045,10 +1057,13 @@ function readFrame(f) {
     s.predicted = null;
   }
   reconcile(m, s, hero, f.ack);
+  // Keep the previous render sample associated with the current actors until interpolation runs.
+  for (const shot of m.shots) shot.owner = list[shot.owner.slot];
   m.list = list;
   m.hero = hero;
   m.network = true;
   m.time = f.t;
+  m.rushEnd = f.rush;
   m.over = false;
   s.samples.push({ t: f.t, actors: list.map((a) => ({ ...a })), shots: shotMap });
   if (s.samples.length > 12) s.samples.shift();
