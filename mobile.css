@@ -220,7 +220,8 @@
     top: 7px;
     right: 9px;
   }
-  #panel.pause {
+  #panel.pause,
+  #panel.pause:has(details[open]) {
     width: min(96vw, 800px);
   }
   #panel.pause #content {

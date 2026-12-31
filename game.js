@@ -25,6 +25,19 @@ function save() {
   } catch {}
   $("#best").textContent = stats.best;
 }
+// Import counters from runs saved before the menu tracked online and unfinished runs.
+function recoverRecords() {
+  const online = readProgress("online");
+  let changed = online && updateRecords(stats, "online", online);
+  const hero = readProgress("solo")?.actors?.[0];
+  if (hero) {
+    try {
+      if (updateRecords(stats, "solo", JSON.parse(hero))) changed = true;
+    } catch {}
+  }
+  if (changed) save();
+}
+recoverRecords();
 $("#nickname").value = stats.name;
 $("#best").textContent = stats.best;
 for (const [x, y, w, h] of [
@@ -180,6 +193,7 @@ function resetInput() {
   sticks.move = sticks.aim = null;
 }
 function dialog(mode, heading, body, close = true) {
+  const opening = shade.hidden;
   state = mode;
   resetInput();
   $("#heading").textContent = heading;
@@ -191,6 +205,16 @@ function dialog(mode, heading, body, close = true) {
   menu.inert = true;
   panel.scrollTop = shade.scrollTop = 0;
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  if (!calm.matches) {
+    if (opening) shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+    panel.animate(
+      [
+        { opacity: 0, transform: "translateY(10px) scale(.975)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 210, easing: "cubic-bezier(.2,.8,.25,1)" },
+    );
+  }
 }
 let mode = "online";
 let lastSaved = 0;
@@ -203,7 +227,9 @@ function gameSound(key, n, slot) {
 function saveRun() {
   if (!match) return;
   if (mode === "online" && link && !link.host && !link.hadRemoteFrame) return;
-  if (mode === "solo" && !match.over && match.hero.hp > 0) writeProgress("solo", checkpoint(match));
+  if (match.over) return;
+  if (updateRecords(stats, mode, match.hero)) save();
+  if (mode === "solo" && match.hero.hp > 0) writeProgress("solo", checkpoint(match));
   if (mode === "online") writeProgress("online", playerProgress(match.hero));
 }
 function home() {
@@ -236,6 +262,8 @@ function start() {
   } catch {
     match = new Match(stats.name || "Лучник", gameSound);
   }
+  if (!match.hero.kills) stats.soloKills = 0;
+  match.hero.recordAtStart ??= stats.best;
   match.hero.look = validLook(stats.look);
   match.network = false;
   showMatch();
@@ -503,10 +531,10 @@ $("#record").onclick = () => {
   dialog(
     "stats",
     "Статистика",
-    row("Лучший счёт", stats.best) +
-      row("Матчей сыграно", stats.games) +
+    row("Рекорд за одну жизнь", stats.best) +
+      row("Завершено забегов", stats.games) +
       row("Лучшая серия", stats.combo) +
-      row("Лучников побеждено", stats.total) +
+      row("Всего убийств", stats.total) +
       '<button class="gold" id="ok">Понятно</button>',
   );
   $("#ok").onclick = home;
@@ -585,7 +613,7 @@ function pause() {
       row("Уровень", match.hero.level) +
       '<div id="build"></div></div>' +
       (match.hero.lastRun
-        ? "<details><summary>Прошлая жизнь</summary>" + runReport(match.hero.lastRun) + "</details>"
+        ? "<details><summary>Прошлая жизнь</summary><div>" + runReport(match.hero.lastRun) + "</div></details>"
         : "") +
       "<details><summary>Награды на арене</summary><div class='recipes'>" +
       row("Кристаллы", "1 · 3 · 7 · 15 · 35 · 75 · 150 · 300 XP") +
@@ -795,11 +823,10 @@ function end() {
   if (mode === "solo") writeProgress("solo", null);
   stopLink();
   const score = match.hero.kills,
-    record = score > stats.best;
+    record = score > match.hero.recordAtStart && score >= stats.best;
+  updateRecords(stats, "solo", match.hero);
   stats.games++;
-  stats.total += score;
-  stats.combo = Math.max(stats.combo, match.bestCombo);
-  stats.best = Math.max(score, stats.best);
+  stats.soloKills = 0;
   save();
   const message = match.finisher === "Лава" ? "Ты попал в лаву" : "Тебя сразил " + match.finisher;
   dialog(
@@ -840,8 +867,12 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => held.delete(e.code));
 window.addEventListener("blur", pause);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) pause();
+  if (document.hidden) {
+    pause();
+    saveRun();
+  }
 });
+window.addEventListener("pagehide", saveRun);
 const rotateNotice = $("#rotateNotice");
 rotateNotice.oncancel = (e) => e.preventDefault();
 function layoutChanged() {
@@ -959,6 +990,8 @@ function update(now, paint = true) {
     }
   }
   if (paint && state === "pause" && link && !document.hidden) drawBuild();
+  // Capture a completed life even if the respawn timer runs while the tab is in the background.
+  if (link && match && match.hero.deaths > (stats.onlineDeaths || 0)) saveRun();
   last = now;
 }
 function frame(now) {

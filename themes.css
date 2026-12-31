@@ -100,6 +100,28 @@
 #panel.pause:has(details[open]) {
   width: min(94vw, 780px);
 }
+@media (prefers-reduced-motion: no-preference) {
+  #panel.pause {
+    transition: width 230ms cubic-bezier(0.25, 0.8, 0.3, 1);
+  }
+  #panel details::details-content {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 260ms cubic-bezier(0.25, 0.8, 0.3, 1),
+      opacity 180ms ease,
+      content-visibility 260ms allow-discrete;
+  }
+  #panel details[open]::details-content {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  #panel details > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+}
 #panel.pause h1 {
   margin: 0 40px 12px;
 }
@@ -132,7 +154,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 12px;
-  padding-bottom: 8px;
 }
 #panel .recipes .line {
   font-size: 13px;
@@ -143,6 +164,9 @@
 }
 #panel .recipes .line b {
   text-align: right;
+}
+#panel .recipes .line:last-child {
+  margin-bottom: 10px;
 }
 #panel .actions {
   display: grid;
@@ -190,23 +214,23 @@
 }
 
 @media (min-width: 681px) and (max-height: 720px) {
-  #panel.pause:has(details[open]) {
+  #panel.pause {
     padding: 14px 20px 20px;
   }
-  #panel.pause:has(details[open]) h1 {
+  #panel.pause h1 {
     font-size: 21px;
     margin-bottom: 6px;
   }
-  #panel.pause:has(details[open]) .line {
+  #panel.pause .line {
     padding: 3px 6px;
   }
-  #panel.pause:has(details[open]) details {
+  #panel.pause details {
     margin: 6px 0;
   }
-  #panel.pause:has(details[open]) summary {
+  #panel.pause summary {
     padding: 7px 0;
   }
-  #panel.pause:has(details[open]) #pauseTheme {
+  #panel.pause #pauseTheme {
     margin-top: 5px;
   }
 }

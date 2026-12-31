@@ -1299,7 +1299,7 @@ class Match {
       target.grave = trace
         ? { ...trace, x: target.x, y: target.y, until: this.time + 45, amount: loot, totals: {}, largest: 0 }
         : null;
-      target.lastRun = { ...target.run, earned: target.lifeXP, lost: loot };
+      target.lastRun = { ...target.run, kills: target.lifeKills, earned: target.lifeXP, lost: loot };
       this.scatter(target, loot, false, true, trace);
       if (loot >= 35) this.ring(target, 110, "#ffcd57");
     }

@@ -15,6 +15,31 @@ function writeProgress(mode, value) {
   } catch {}
 }
 
+// Solo scores restart after defeat. Online kills and deaths persist across respawns and reconnects.
+function updateRecords(profile, mode, hero) {
+  const online = mode === "online";
+  const counter = online ? "onlineKills" : "soloKills";
+  const count = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
+  const kills = count(hero.kills);
+  const deaths = online ? count(hero.deaths) : 0;
+  const added = Math.max(0, kills - count(profile[counter]));
+  const finished = Math.max(0, deaths - count(profile.onlineDeaths));
+  // With exactly one death an old save still contains both scores, even without a run report.
+  const current = deaths ? count(hero.lifeKills) : kills;
+  const previous = deaths === 1 ? kills - current : count(hero.lastRun?.kills);
+  const best = Math.max(profile.best, current, previous);
+  const combo = Math.max(profile.combo, count(hero.bestCombo));
+  if (!added && !finished && best === profile.best && combo === profile.combo) return false;
+  profile.best = best;
+  profile.combo = combo;
+  profile.total += added;
+  profile.games += finished;
+  // An older network checkpoint can arrive during a host change. Never count its kills twice.
+  if (added) profile[counter] = kills;
+  if (finished) profile.onlineDeaths = deaths;
+  return true;
+}
+
 // Match state contains references to actors and a Set of targets for each projectile.
 function checkpoint(m) {
   const refs = new Map(m.list.map((actor, index) => [actor, index]));

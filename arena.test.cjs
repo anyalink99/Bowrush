@@ -695,6 +695,44 @@ test("Bots learn real cards, use on-hit effects, and at most two target the same
   m.proc({ owner: b, dx: 1, dy: 0, power: 1 }, a);
   assert.ok(m.shots.some((s) => s.secondary && s.owner === b));
 });
+const updateRecords = vm.runInNewContext(
+  fs.readFileSync(path.join(__dirname, "progress.js"), "utf8") + "\nupdateRecords",
+);
+test("Menu records count resumed runs once, with separate solo and online counters", () => {
+  const profile = { best: 2, games: 1, total: 2, combo: 5 };
+  const solo = { kills: 4, bestCombo: 3 };
+  const online = { kills: 8, lifeKills: 3, deaths: 2, bestCombo: 9 };
+  assert.ok(updateRecords(profile, "solo", solo));
+  assert.ok(updateRecords(profile, "online", online));
+  const restored = JSON.parse(JSON.stringify(profile));
+  assert.equal(updateRecords(restored, "solo", solo), false);
+  assert.equal(updateRecords(restored, "online", online), false);
+  assert.equal(restored.best, 4);
+  assert.equal(restored.games, 3);
+  assert.equal(restored.total, 14);
+  assert.equal(restored.combo, 9);
+  updateRecords(restored, "solo", { ...solo, kills: 5 });
+  assert.equal(restored.total, 15);
+});
+test("Online records survive a respawn between saves and a host rollback", () => {
+  const profile = { best: 0, games: 0, total: 0, combo: 0 };
+  const before = { kills: 8, lifeKills: 8, deaths: 0 };
+  const after = { kills: 12, lifeKills: 2, deaths: 1, lastRun: { kills: 10 } };
+  updateRecords(profile, "online", before);
+  updateRecords(profile, "online", after);
+  assert.equal(updateRecords(profile, "online", before), false);
+  assert.equal(updateRecords(profile, "online", after), false);
+  assert.equal(profile.best, 10);
+  assert.equal(profile.games, 1);
+  assert.equal(profile.total, 12);
+});
+test("A legacy online save with one respawn can recover both life scores", () => {
+  const profile = { best: 1, games: 1, total: 1, combo: 1 };
+  updateRecords(profile, "online", { kills: 16, lifeKills: 5, deaths: 1, bestCombo: 3 });
+  assert.equal(profile.best, 11);
+  assert.equal(profile.games, 2);
+  assert.equal(profile.total, 17);
+});
 test("Checkpoints and online progression keep trajectories, draft and exile state", () => {
   const api = vm.runInNewContext(
     simulation +
