@@ -770,6 +770,67 @@ test("Checkpoints and online progression keep trajectories, draft and exile stat
   assert.equal(b.choices.length, 3);
 });
 
+test("Bots strafe without vibrating between adjacent frames on bridges or against a wall", () => {
+  for (const [x, y, enemyX, enemyY, stance, turn] of [
+    [661, 1300, 527, 1190, 1, -1],
+    [224.66, 926, 224.66, 1221, 2, 1],
+  ]) {
+    const m = duel(),
+      [hero, b] = m.list;
+    Object.assign(hero, { x: enemyX, y: enemyY });
+    Object.assign(b, { x, y, stance, turn, enemy: hero, brain: 10, delay: 10, speed: 154 });
+    let dx = 0,
+      dy = 0,
+      flips = 0;
+    for (let i = 0; i < 45; i++) {
+      const prevX = b.x,
+        prevY = b.y;
+      m.move(b, 1 / 90, idle);
+      if (dx * (b.x - prevX) + dy * (b.y - prevY) < -0.01) flips++;
+      dx = b.x - prevX;
+      dy = b.y - prevY;
+      assert.ok(!lava(b.x, b.y));
+    }
+    assert.ok(flips <= 1, "Repeated reversals: " + flips);
+    assert.ok(Math.hypot(b.x - x, b.y - y) > 30, "The bot must also make progress");
+  }
+});
+test("Bots can approach every bridge from both sides without oscillating or stepping in lava", () => {
+  const m = duel(),
+    [hero, b] = m.list;
+  hero.hp = 0;
+  for (const side of [0, 1])
+    for (const dir of [-1, 1])
+      for (const y of bridges)
+        for (const delta of [-120, 0, 120]) {
+          const x = riverX(y + delta, side) - dir * 112;
+          if (blocks.some((w) => overlap(x, y + delta, 18, w))) continue;
+          const goal = { x: riverX(y, side) + dir * 148, y };
+          Object.assign(b, {
+            x,
+            y: y + delta,
+            speed: 162,
+            brain: 10,
+            goal,
+            driveX: null,
+            driveY: null,
+            slide: null,
+            crossing: null,
+          });
+          let dx = 0,
+            dy = 0;
+          for (let i = 0; i < 450 && Math.hypot(b.x - goal.x, b.y - y) > 23; i++) {
+            const prevX = b.x,
+              prevY = b.y;
+            m.move(b, 1 / 90, idle);
+            assert.ok(!lava(b.x, b.y));
+            assert.ok(dx * (b.x - prevX) + dy * (b.y - prevY) >= -0.01);
+            dx = b.x - prevX;
+            dy = b.y - prevY;
+          }
+          assert.ok(Math.hypot(b.x - goal.x, b.y - y) <= 23);
+        }
+});
 test("Bots turn at a bounded speed and fire along their visible heading", () => {
   const m = duel(),
     [a, b] = m.list;

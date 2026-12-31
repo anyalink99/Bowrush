@@ -718,6 +718,101 @@ blocks.push(
 function overlap(x, y, r, b) {
   return x + r > b.x && x - r < b.x + b.w && y + r > b.y && y - r < b.y + b.h;
 }
+function walkable(x, y) {
+  if (x < 19 || y < 19 || x > W - 19 || y > H - 19 || lava(x, y)) return false;
+  for (const b of blocks) if (overlap(x, y, 18, b)) return false;
+  return true;
+}
+
+// Keep moving through the crossing instead of alternating between strafing and
+// returning to the bridge centre on consecutive simulation steps.
+function steerBot(a, dt, destination) {
+  const side = a.x > W / 2;
+  const offset = a.x - riverX(a.y, side);
+  const bridge = bridges.reduce((best, y) => (Math.abs(y - a.y) < Math.abs(best - a.y) ? y : best));
+  let vx = a.vx,
+    vy = a.vy;
+  const speed = Math.hypot(vx, vy);
+  const inLava = lava(a.x, a.y);
+  if (inLava || a.evade > 0 || Math.abs(offset) > 148) a.crossing = null;
+  if (inLava) {
+    // Knockback can put a bot just beyond a bridge. Take the shorter way out.
+    a.slide = null;
+    const nearDeck = Math.abs(bridge - a.y) - 68 < 72 - Math.abs(offset);
+    vx = nearDeck ? 0 : Math.sign(offset) || 1;
+    vy = nearDeck ? Math.sign(bridge - a.y) : 0;
+  } else {
+    if (!a.crossing && a.evade <= 0 && Math.abs(offset) < 120) {
+      const bank = Math.sign(offset) || 1;
+      const across = destination && bank * (destination.x - riverX(destination.y, side)) < -72;
+      const unsafe = lava(a.x + vx * 48, a.y + vy * 48);
+      if (across) {
+        const cost = (y) => Math.abs(a.y - y) + Math.abs(destination.y - y);
+        const y = bridges.reduce((best, y) => (cost(y) < cost(best) ? y : best), bridge);
+        a.crossing = { x: riverX(y, side) - bank * 118, y, bank };
+      } else if (unsafe && Math.abs(a.y - bridge) <= 68) {
+        const sign = Math.abs(vx) > 0.25 ? Math.sign(vx) : bank;
+        a.crossing = { x: riverX(bridge, side) + sign * 118, y: bridge };
+      }
+    }
+    if (a.crossing) {
+      const route = a.crossing;
+      if (Math.abs(route.y - a.y) < 40) route.bank = 0;
+      if (route.bank) {
+        // Keep following the curved bank even when the next few steps look clear.
+        vy = clamp(route.y - a.y, -55, 55);
+        vx = riverX(a.y + vy, side) + route.bank * 98 - a.x;
+      } else {
+        vx = route.x - a.x;
+        vy = route.y - a.y;
+        if (Math.hypot(vx, vy) < 15) a.crossing = null;
+      }
+    }
+    const length = Math.hypot(vx, vy) || 1;
+    vx /= length;
+    vy /= length;
+    // A wall or a river edge can block the preferred heading. Slide along it,
+    // favouring the side we already move towards at corners.
+    const remaining = destination && !a.crossing ? dist(a, destination) : Infinity;
+    const look = clamp(remaining - 12, 6, 38);
+    const free = (x, y) =>
+      walkable(a.x + look * x, a.y + look * y) && walkable(a.x + look * x * 0.5, a.y + look * y * 0.5);
+    const slide = a.slide;
+    a.slide = null;
+    if (
+      slide &&
+      (slide.time -= dt) > 0 &&
+      a.evade <= 0 &&
+      remaining > 30 &&
+      walkable(a.x + 14 * slide.x, a.y + 14 * slide.y)
+    ) {
+      vx = slide.x;
+      vy = slide.y;
+      a.slide = slide;
+    } else if (!free(vx, vy)) {
+      const dir = Math.atan2(vy, vx);
+      const turn = Math.sign(vx * (a.driveY || 0) - vy * (a.driveX || 0)) || a.turn;
+      for (let i = 1; i <= 12; i++) {
+        const test = dir + (turn * (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 6;
+        const x = Math.cos(test),
+          y = Math.sin(test);
+        if (free(x, y)) {
+          vx = x;
+          vy = y;
+          if (a.evade <= 0) a.slide = { x, y, time: 0.16 };
+          break;
+        }
+      }
+    }
+    const pace = Math.min(speed, remaining / 22);
+    vx *= pace;
+    vy *= pace;
+  }
+  // Smooth only voluntary movement. Hits, dashes and separation still use their actual velocities.
+  const inertia = inLava || a.evade > 0 ? 0 : Math.exp(-dt * 16);
+  a.vx = a.driveX = vx + ((a.driveX ?? vx) - vx) * inertia;
+  a.vy = a.driveY = vy + ((a.driveY ?? vy) - vy) * inertia;
+}
 function clearShot(a, b) {
   const dx = b.x - a.x || 0.001,
     dy = b.y - a.y || 0.001;
@@ -2383,13 +2478,19 @@ class Match {
           a.until = this.time + 2.25;
         }
       }
-      if (a.blocked || Math.random() < 0.14) a.turn *= -1;
+      if (!(a.turnWait > 0) && (a.blocked || Math.random() < 0.14)) {
+        a.turn *= -1;
+        a.turnWait = 0.75;
+      }
     }
+    if (a.turnWait > 0) a.turnWait -= dt;
     const b = a.enemy;
+    let destination = null;
     if (b && b.hp > 0) {
       const d = dist(a, b);
       const hold = a.orbit ? 145 : b.orbit && this.threat >= 4 ? 355 : [155, 265, 350][a.stance];
-      const dir = angle(a, b) + a.turn * (d < hold - 55 ? 2.45 : d < hold + 55 ? 1.48 : 0.58);
+      // Approach and retreat continuously around the preferred firing distance.
+      const dir = angle(a, b) + a.turn * Math.acos(clamp((d - hold) / 95, -0.77, 0.84));
       a.vx = Math.cos(dir);
       a.vy = Math.sin(dir);
       // Smooth target velocity before predicting. A dash should not swing the bow across the arena.
@@ -2409,12 +2510,14 @@ class Match {
         if (a.count >= 3 || a.echo) a.delay *= 1.24;
       }
     } else {
-      const heading = angle(a, a.goal || this.hero);
+      destination = a.goal || this.hero;
+      const heading = angle(a, destination);
       if (!a.goal || dist(a, a.goal) > 18) turnBow(a, heading, dt);
       a.vx = Math.cos(heading);
       a.vy = Math.sin(heading);
     }
-    if (a.prize && (!b || dist(a, b) > 105 || dist(a, a.prize) < 100)) {
+    if (a.prize && (!b || dist(a, b) > (a.collecting ? 90 : 120) || dist(a, a.prize) < 100)) {
+      destination = a.prize;
       const dir = angle(a, a.prize);
       a.vx = Math.cos(dir);
       a.vy = Math.sin(dir);
@@ -2423,6 +2526,7 @@ class Match {
       a.vx = Math.cos(flank);
       a.vy = Math.sin(flank);
     }
+    a.collecting = !!a.prize && destination === a.prize;
     if (a.evadeWait <= 0 && a.enemy) {
       const incoming = this.shots.find(
         (s) =>
@@ -2442,18 +2546,7 @@ class Match {
       a.vx = Math.cos(a.sidestepping) * 1.6;
       a.vy = Math.sin(a.sidestepping) * 1.6;
     }
-    // Approach a safe crossing before steering into a lava channel.
-    if (lava(a.x + a.vx * 48, a.y + a.vy * 48) || lava(a.x, a.y)) {
-      const center = riverX(a.y, a.x > W / 2);
-      if (lava(a.x, a.y)) {
-        a.vx = Math.sign(a.x - center) || 1;
-        a.vy = 0;
-      } else {
-        const y = bridges.reduce((v, b) => (Math.abs(b - a.y) < Math.abs(v - a.y) ? b : v));
-        a.vx = 0;
-        a.vy = Math.sign(y - a.y);
-      }
-    }
+    steerBot(a, dt, a.evade > 0 ? null : destination);
   }
   dash(a, dir, predict = false) {
     a.dir = dir;
@@ -2628,6 +2721,12 @@ class Match {
       slow: 0,
       goal: null,
       prize: null,
+      crossing: null,
+      driveX: null,
+      driveY: null,
+      slide: null,
+      turnWait: 0,
+      collecting: false,
       enemy: null,
       shoveX: 0,
       shoveY: 0,

@@ -192,8 +192,36 @@ function resetInput() {
   singleShot = shooting = dashing = false;
   sticks.move = sticks.aim = null;
 }
+let backdropMotion, panelMotion;
+const foldedPanel = { opacity: 0, transform: "translateY(10px) scale(.975)" };
+function stopDialogMotion() {
+  backdropMotion?.cancel();
+  panelMotion?.cancel();
+  backdropMotion = panelMotion = null;
+}
+function hideDialog() {
+  if (shade.hidden || shade.inert) return;
+  shade.inert = true;
+  const finish = () => {
+    shade.hidden = true;
+    stopDialogMotion();
+  };
+  if (calm.matches || document.hidden) return finish();
+  // Reverse from the visible frame even when Escape interrupts the entrance.
+  const backdrop = getComputedStyle(shade).opacity;
+  const { opacity, transform } = getComputedStyle(panel);
+  stopDialogMotion();
+  const timing = { duration: 155, easing: "ease-in", fill: "forwards" };
+  backdropMotion = shade.animate([{ opacity: backdrop }, { opacity: 0 }], timing);
+  const exit = (panelMotion = panel.animate([{ opacity, transform }, foldedPanel], timing));
+  exit.onfinish = () => {
+    if (exit === panelMotion) finish();
+  };
+}
 function dialog(mode, heading, body, close = true) {
-  const opening = shade.hidden;
+  const opening = shade.hidden || shade.inert;
+  stopDialogMotion();
+  shade.inert = false;
   state = mode;
   resetInput();
   $("#heading").textContent = heading;
@@ -206,14 +234,12 @@ function dialog(mode, heading, body, close = true) {
   panel.scrollTop = shade.scrollTop = 0;
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   if (!calm.matches) {
-    if (opening) shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
-    panel.animate(
-      [
-        { opacity: 0, transform: "translateY(10px) scale(.975)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration: 210, easing: "cubic-bezier(.2,.8,.25,1)" },
-    );
+    if (opening)
+      backdropMotion = shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+    panelMotion = panel.animate([foldedPanel, { opacity: 1, transform: "none" }], {
+      duration: 210,
+      easing: "cubic-bezier(.2,.8,.25,1)",
+    });
   }
 }
 let mode = "online";
@@ -239,13 +265,14 @@ function home() {
   state = "menu";
   match = null;
   menu.hidden = menu.inert = false;
-  shade.hidden = canvas.hidden = $("#hud").hidden = true;
+  hideDialog();
+  canvas.hidden = $("#hud").hidden = true;
   $("#best").textContent = stats.best;
   resetInput();
 }
 function resume() {
   state = "play";
-  shade.hidden = true;
+  hideDialog();
   $("#hud").hidden = false;
   last = performance.now();
   document.activeElement?.blur();
@@ -613,7 +640,9 @@ function pause() {
       row("Уровень", match.hero.level) +
       '<div id="build"></div></div>' +
       (match.hero.lastRun
-        ? "<details><summary>Прошлая жизнь</summary><div>" + runReport(match.hero.lastRun) + "</div></details>"
+        ? "<details><summary>Прошлая жизнь</summary><div>" +
+          runReport(match.hero.lastRun) +
+          "</div></details>"
         : "") +
       "<details><summary>Награды на арене</summary><div class='recipes'>" +
       row("Кристаллы", "1 · 3 · 7 · 15 · 35 · 75 · 150 · 300 XP") +
