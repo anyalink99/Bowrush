@@ -7,7 +7,7 @@ const vm = require("node:vm");
 function lobby() {
   let now = 0;
   const source = ["arena.js", "progress.js", "network.js"]
-    .map((file) => fs.readFileSync(path.join(__dirname, file), "utf8"))
+    .map((file) => fs.readFileSync(path.join(__dirname, "../src", file), "utf8"))
     .join("\n");
   const env = {
     match: null,

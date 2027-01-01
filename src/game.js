@@ -285,9 +285,17 @@ function start() {
   tray.hidden = true;
   const saved = readProgress("solo");
   try {
-    match = saved ? restoreCheckpoint(saved, 0, gameSound) : new Match(stats.name || "Лучник", gameSound);
+    match = saved
+      ? restoreCheckpoint(saved, 0, gameSound)
+      : new Match(
+          stats.name || (typeof isRussian === "undefined" || isRussian ? "Лучник" : "Archer"),
+          gameSound,
+        );
   } catch {
-    match = new Match(stats.name || "Лучник", gameSound);
+    match = new Match(
+      stats.name || (typeof isRussian === "undefined" || isRussian ? "Лучник" : "Archer"),
+      gameSound,
+    );
   }
   if (!match.hero.kills) stats.soloKills = 0;
   match.hero.recordAtStart ??= stats.best;
@@ -476,11 +484,19 @@ function showLobby(s) {
 function refreshLobby(s) {
   if (link !== s || state !== "room" || !$("#roomMembers")) return;
   const direct = s.ready ? s.room.getTopology().directPeerIds : [];
-  const roster = [[stats.name || "Лучник", s.creator ? "Вы · Создатель" : "Вы"]];
+  const roster = [
+    [
+      stats.name || (typeof isRussian === "undefined" || isRussian ? "Лучник" : "Archer"),
+      s.creator ? "Вы · Создатель" : "Вы",
+    ],
+  ];
   for (const [id, p] of s.known) {
     const role = p.host ? "Хост" : p.creator ? "Создатель" : "";
     const path = direct.includes(id) ? "Напрямую" : "Через игрока";
-    roster.push([String(p.name || "Лучник").slice(0, 14), [role, path].filter(Boolean).join(" · ")]);
+    roster.push([
+      String(p.name || (typeof isRussian === "undefined" || isRussian ? "Лучник" : "Archer")).slice(0, 14),
+      [role, path].filter(Boolean).join(" · "),
+    ]);
   }
   const key = JSON.stringify(roster);
   const list = $("#roomMembers");
@@ -502,7 +518,7 @@ function refreshPlayers() {
   if (!link || !match || state !== "pause" || !$("#players")) return;
   const players = match.list.filter((a) => !a.id);
   const host = link.host ? match.hero.slot : link.known.get(link.peer)?.hostSlot;
-  const names = players.map((a) => a.name + (a.slot === host ? " (хост)" : "")).join(" · ");
+  const names = players.map((a) => a.name + (a.slot === host ? translateText(" (хост)") : "")).join(" · ");
   if ($("#players").textContent !== names) $("#players").textContent = names;
   const caption =
     (link.host || link.hadRemoteFrame ? "Бой продолжается" : "Подключение…") +
@@ -857,7 +873,10 @@ function end() {
   stats.games++;
   stats.soloKills = 0;
   save();
-  const message = match.finisher === "Лава" ? "Ты попал в лаву" : "Тебя сразил " + match.finisher;
+  const message =
+    match.finisher === "Лава"
+      ? translateText("Ты попал в лаву")
+      : translateText("Тебя сразил ") + match.finisher;
   dialog(
     "end",
     "Конец боя",

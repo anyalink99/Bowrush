@@ -1,19 +1,19 @@
 @font-face {
   font-family: Nunito;
-  src: url(assets/nunito-latin.woff2);
+  src: url(../assets/nunito-latin.woff2);
 }
 @font-face {
   font-family: Nunito;
-  src: url(assets/nunito-cyrillic.woff2);
+  src: url(../assets/nunito-cyrillic.woff2);
   unicode-range: U+0400-052F;
 }
 @font-face {
   font-family: Russo;
-  src: url(assets/russo-latin.woff2);
+  src: url(../assets/russo-latin.woff2);
 }
 @font-face {
   font-family: Russo;
-  src: url(assets/russo-cyrillic.woff2);
+  src: url(../assets/russo-cyrillic.woff2);
   unicode-range: U+0400-052F;
 }
 :root {

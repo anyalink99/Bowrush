@@ -1,19 +1,19 @@
 @font-face {
   font-family: Nunito;
-  src: url(assets/nunito-latin.woff2);
+  src: url(../assets/nunito-latin.woff2);
 }
 @font-face {
   font-family: Nunito;
-  src: url(assets/nunito-cyrillic.woff2);
+  src: url(../assets/nunito-cyrillic.woff2);
   unicode-range: U+0400-052F;
 }
 @font-face {
   font-family: Russo;
-  src: url(assets/russo-latin.woff2);
+  src: url(../assets/russo-latin.woff2);
 }
 @font-face {
   font-family: Russo;
-  src: url(assets/russo-cyrillic.woff2);
+  src: url(../assets/russo-cyrillic.woff2);
   unicode-range: U+0400-052F;
 }
 :root {
@@ -99,7 +99,7 @@ svg {
   overflow: hidden;
 }
 #menu {
-  background: #52d0ff url(assets/valley.png) 15% 50% / max(100vw, 144vh) 100% no-repeat;
+  background: #52d0ff url(../assets/valley.png) 15% 50% / max(100vw, 144vh) 100% no-repeat;
 }
 #wind {
   pointer-events: none;
@@ -465,7 +465,7 @@ p {
   #menu {
     background:
       linear-gradient(transparent 48%, #62c6fb 70%, #1e96ef),
-      url(assets/valley.png) 79% 0 / auto 64% no-repeat,
+      url(../assets/valley.png) 79% 0 / auto 64% no-repeat,
       #40bbfb;
   }
   #start {

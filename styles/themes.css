@@ -28,7 +28,7 @@
   width: 100%;
   height: 100%;
   cursor:
-    url("assets/crosshair.svg") 21 21,
+    url("../assets/crosshair.svg") 21 21,
     crosshair;
 }
 #pause,

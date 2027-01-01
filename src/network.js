@@ -155,7 +155,7 @@ function announce(session, id) {
       token: session.token,
       ...(session.code
         ? {
-            name: stats.name || "Лучник",
+            name: stats.name || (typeof isRussian === "undefined" || isRussian ? "Лучник" : "Archer"),
             creator: session.creator,
             startFor: session.creator && !session.started ? session.startFor : undefined,
             direct: session.room.getTopology().directPeerIds,
@@ -438,7 +438,10 @@ function becomeHost(session, assigned = false) {
     match = null;
   }
   if (!match) {
-    match = new Match(stats.name || "Лучник", gameSound);
+    match = new Match(
+      stats.name || (typeof isRussian === "undefined" || isRussian ? "Лучник" : "Archer"),
+      gameSound,
+    );
     match.network = true;
     restorePlayer(match.hero, session.progress);
     match.offer();
@@ -500,7 +503,11 @@ function receiveNetwork(session, id, data) {
           return;
         }
         const name = typeof data.name === "string" ? data.name.slice(0, 14) : "";
-        const actor = match.replaceSlot(slot, true, name || "Лучник");
+        const actor = match.replaceSlot(
+          slot,
+          true,
+          name || (typeof isRussian === "undefined" || isRussian ? "Лучник" : "Archer"),
+        );
         const recovered = session.recovered?.get(data.token);
         if (recovered) {
           Object.assign(actor, recovered, { slot, name: actor.name, input: idleInput(), damageLog: [] });
@@ -608,7 +615,11 @@ function receiveNetwork(session, id, data) {
       if (link !== session || session.peer !== id || session.joinId !== join || session.host) return;
       if (data.transfer && Array.isArray(data.transfer.slots)) session.transfer = data.transfer;
       if (!data.frame || data.joinId !== join) return;
-      if (!match) match = new Match(stats.name || "Лучник", gameSound);
+      if (!match)
+        match = new Match(
+          stats.name || (typeof isRussian === "undefined" || isRussian ? "Лучник" : "Archer"),
+          gameSound,
+        );
       if (!readFrame(data.frame)) return;
       session.hadRemoteFrame = true;
       if (state === "room") showMatch();

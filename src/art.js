@@ -54,6 +54,12 @@ function oval(x, y, w, h, fill, stroke, width = 2) {
   }
 }
 function title(str, x, y, size, color = "white", align = "center", border = ink) {
+  if (
+    typeof str === "string" &&
+    typeof translateText === "function" &&
+    !match?.list?.some((a) => str === a.name || str.startsWith(a.name + " ·"))
+  )
+    str = translateText(str);
   c.font = size + "px Nunito, sans-serif";
   c.textAlign = align;
   c.textBaseline = "middle";
@@ -155,7 +161,13 @@ function dragon(a, t) {
     gemShape(7);
     c.restore();
   }
-  title(a.name + (a.hoard >= 1 ? "  +" + Math.floor(a.hoard) + " XP" : ""), 0, -122, 19, "#ffd26a");
+  title(
+    translateText(a.name) + (a.hoard >= 1 ? "  +" + Math.floor(a.hoard) + " XP" : ""),
+    0,
+    -122,
+    19,
+    "#ffd26a",
+  );
   bar(-67, -110, 134, 18, a.hp / a.max, "#ff453d");
   title(Math.ceil(a.hp) + " / " + a.max, 0, -101, 12);
   c.restore();

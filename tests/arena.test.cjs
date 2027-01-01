@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const simulation = fs.readFileSync(path.join(__dirname, "arena.js"), "utf8");
+const simulation = fs.readFileSync(path.join(__dirname, "../src/arena.js"), "utf8");
 const { Match, blocks, overlap, upgrades, CAPACITY, nests, lava, bridges, riverX, exileCard, exileOptions } =
   vm.runInNewContext(
     simulation +
@@ -696,7 +696,7 @@ test("Bots learn real cards, use on-hit effects, and at most two target the same
   assert.ok(m.shots.some((s) => s.secondary && s.owner === b));
 });
 const updateRecords = vm.runInNewContext(
-  fs.readFileSync(path.join(__dirname, "progress.js"), "utf8") + "\nupdateRecords",
+  fs.readFileSync(path.join(__dirname, "../src/progress.js"), "utf8") + "\nupdateRecords",
 );
 test("Menu records count resumed runs once, with separate solo and online counters", () => {
   const profile = { best: 2, games: 1, total: 2, combo: 5 };
@@ -737,7 +737,7 @@ test("Checkpoints and online progression keep trajectories, draft and exile stat
   const api = vm.runInNewContext(
     simulation +
       "\n" +
-      fs.readFileSync(path.join(__dirname, "progress.js"), "utf8") +
+      fs.readFileSync(path.join(__dirname, "../src/progress.js"), "utf8") +
       "\n({Match,checkpoint,restoreCheckpoint,playerProgress,restorePlayer})",
   );
   const m = new api.Match("test", () => {}),
